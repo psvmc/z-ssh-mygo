@@ -32,8 +32,8 @@ type dockerImage struct {
 	InUse     bool   `json:"in_use"`
 }
 
-func toolLink(label string, color s.Color, fn func()) {
-	ui.Button(label).Style(s.Of(s.Background(s.Transparent), s.TextColor(color), s.FontSize(12), s.Padding(4), s.Cursor(s.CursorPointer))).OnClick(fn)
+func toolLink(label string, color s.Color, fn func()) ui.Element {
+	return ui.Button(label).Style(s.Of(s.Background(s.Transparent), s.TextColor(color), s.FontSize(12), s.Padding(4), s.Cursor(s.CursorPointer))).OnClick(fn)
 }
 func dockerCell(display, value string) {
 	ui.Text(display).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.SingleLine(true), s.Cursor(s.CursorPointer))).Tooltip(value).OnPointer(func(e ui.PointerEvent) {
@@ -96,7 +96,7 @@ func dockerPrune(a *App, sid string, load func()) {
 }
 func toolResult(title, text string) {
 	open := ui.NewSignal(true)
-	dialogFrame(open, title, pctW(60), 60, func() { ui.TextArea(ui.NewSignal(text)).Style(s.Of(s.Width(s.Fill), s.Grow(1))) }, func() { dlgDefaultButton("关闭", func() { open.Set(false) }) })
+	dialogFrame(open, title, pctW(96), 92, func() { ui.TextArea(ui.NewSignal(text)).Style(s.Of(s.Width(s.Fill), s.Grow(1))) }, func() { dlgDefaultButton("关闭", func() { open.Set(false) }) })
 }
 func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 	sessionID := t.SessionID
@@ -208,7 +208,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}
 	})
-	dialogFrameSwitchTool(panel, "Docker 管理", pctW(90), 90, tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像拉取", "镜像源"}, func() {
+	dialogFrameSwitchTool(panel, "Docker 管理", tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像拉取", "镜像源"}, func() {
 		ui.DynamicOn(tab.Get, func(idx int) {
 			switch idx {
 			case 0:

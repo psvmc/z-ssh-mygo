@@ -96,7 +96,7 @@ func fileFormDialog(panel ui.Element, open string, app *App, t *TerminalTab, id,
 	if open != id {
 		return
 	}
-	panel.Style(s.Of(dialogSt, s.Width(480)))
+	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(dialogHeaderSt).Children(func() {
 		ui.Text(title).Style(titleSt)
 		ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).

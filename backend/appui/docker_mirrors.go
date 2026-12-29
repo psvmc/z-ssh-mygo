@@ -252,7 +252,7 @@ func mirrorTest(a *App, sid, edited string, effective []string) {
 		}
 		next()
 	}
-	dialogFrameSwitch(open, "测试拉取", pctW(74), 80, tab, []string{"测试镜像拉取", "逐个测试镜像源"}, func() {
+	dialogFrameSwitch(open, "测试拉取", pctW(96), 92, tab, []string{"测试镜像拉取", "逐个测试镜像源"}, func() {
 		dlgToolbar(func() {
 			ui.Text("测试镜像")
 			ui.TextInput(image).Style(s.Grow(1))

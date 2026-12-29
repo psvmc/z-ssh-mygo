@@ -1,8 +1,8 @@
 package appui
 
 import (
-	"github.com/egoist/mygo/ui"
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // dlgWidth 参考 el-dialog width：固定像素或窗口宽度百分比。
@@ -29,6 +29,8 @@ type dialogFrameOpts struct {
 	body    func()
 	footer  func()
 	bodyPad float32
+	// stretchBody 为 true 时内容区不滚动，由内容自己撑满（如左右分栏面板）。
+	stretchBody bool
 }
 
 func dialogFrameContract(o dialogFrameOpts) {
@@ -55,8 +57,13 @@ func dialogFrameContract(o dialogFrameOpts) {
 		if pad == 0 {
 			pad = 20
 		}
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(pad), s.Gap(12),
-			s.Overflow(s.Scroll))).Children(o.body)
+		bodyStyle := s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(pad), s.Gap(12),
+			s.Overflow(s.Scroll))
+		if o.stretchBody {
+			bodyStyle = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(pad), s.Gap(12),
+				s.Overflow(s.Clip))
+		}
+		ui.Column().Style(bodyStyle).Children(o.body)
 
 		if o.footer != nil {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center),
@@ -152,15 +159,25 @@ func dlgSelect(value *ui.Signal[string], options []string, labels []string, widt
 		}
 		return v
 	}
-	trigger := ui.Row().Style(s.Of(s.Height(32), s.Radius(8), s.Background(colSurface), s.BorderWidth(1),
-		s.BorderColor(colBorder), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Width(width),
-		s.Cursor(s.CursorPointer))).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		ui.Text(display).Style(s.Of(s.Grow(1), s.FontSize(13), s.SingleLine(true), s.TextColor(colText)))
+	triggerStyle := s.Of(s.Height(32), s.Radius(8), s.Background(colSurface), s.BorderWidth(1),
+		s.BorderColor(colBorder), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+		s.Cursor(s.CursorPointer))
+	if width > 0 {
+		triggerStyle = s.Of(triggerStyle, s.Width(width))
+	} else {
+		triggerStyle = s.Of(triggerStyle, s.Width(s.Fill), s.MinWidth(0))
+	}
+	trigger := ui.Row().Style(triggerStyle).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+		ui.Text(display).Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.SingleLine(true), s.TextColor(colText)))
 		icon("chevron-down", 14, colTextMuted)
 	})
 	ui.Popover(trigger, open, func(panel ui.Element) {
-		panel.Style(s.Of(s.Width(width), s.Padding(4), s.Radius(8), s.Background(colElevated),
-			s.BorderWidth(1), s.BorderColor(colBorder), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: colShadowLG})))
+		panelStyle := s.Of(s.Padding(4), s.Radius(8), s.Background(colElevated),
+			s.BorderWidth(1), s.BorderColor(colBorder), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: colShadowLG}))
+		if width > 0 {
+			panelStyle = s.Of(panelStyle, s.Width(width))
+		}
+		panel.Style(panelStyle)
 		for i, o := range options {
 			i, o := i, o
 			lbl := o

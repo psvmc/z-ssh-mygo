@@ -49,7 +49,7 @@ func (t *TerminalTab) startTask(a *App, name string, paths []string, run func(st
 	}()
 }
 func (t *TerminalTab) taskDialog() {
-	dialogFrame(t.TaskOpen, "任务进度", pctW(65), 65, func() {
+	dialogFrame(t.TaskOpen, "任务进度", pctW(96), 92, func() {
 		ui.Dynamic(func() {
 			if len(t.Tasks.Get()) == 0 {
 				dlgEmpty("暂无进行中的任务")
@@ -105,56 +105,31 @@ func (t *TerminalTab) fileMenu(a *App, f FileItem) func(*ui.Menu) {
 	}
 }
 
+// batchDialog 批量删除 / 批量下载（复刻 BatchDeleteDialog / BatchDownloadDialog）：
+// 全选工具栏 + 复选列表 + 底部按钮，确认时给出数量与前 8 项摘要。
 func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
-	title := map[string]string{"file-batch-download": "批量下载", "file-batch-delete": "批量删除", "file-batch": "批量替换", "batch-replace": "批量替换", "file-migrate": "本地迁移", "cross-server-migrate": "跨服务器迁移"}[id]
+	download := id == "file-batch-download"
+	title := "批量删除"
+	if download {
+		title = "批量下载"
+	}
 	sid := t.SessionID
-	source := ui.NewSignal(t.listedDir)
-	dest := ui.NewSignal("")
-	files := ui.NewSignalFunc(t.Files.Peek(), nil)
+	list := sortFileItems(t.Files.Peek(), false)
 	checked := ui.NewSignalFunc(map[string]bool{}, nil)
-	mode := ui.NewSignal("content")
-	if id == "file-migrate" {
-		mode.Set("copy")
-	}
-	search, repl := ui.NewSignal(""), ui.NewSignal("")
-	other, direction := ui.NewSignal(""), ui.NewSignal("push")
-	remotePath := ui.NewSignal("")
-	q := func(path string) string {
-		return withQuery("/api/ssh/"+path, map[string]string{"session_id": sid, "dir": source.Peek()})
-	}
-	load := func() {
-		dir := source.Peek()
-		go func() {
-			var resp struct {
-				Files []FileItem
-				Path  string
+	busy := ui.NewSignal(false)
+	selected := func() []FileItem {
+		sel := checked.Peek()
+		out := make([]FileItem, 0, len(list))
+		for _, f := range list {
+			if sel[f.Path] {
+				out = append(out, f)
 			}
-			err := a.Client.Get(withQuery("/api/ssh/files", map[string]string{"session_id": sid, "path": dir}), &resp)
-			a.schedule(func() {
-				if dir != source.Peek() {
-					return
-				}
-				if err != nil {
-					toastError(err)
-					return
-				}
-				source.Set(resp.Path)
-				files.Set(resp.Files)
-				checked.Set(map[string]bool{})
-			})
-		}()
+		}
+		return out
 	}
 	submit := func() {
-		var paths []string
-		for _, f := range files.Peek() {
-			if checked.Peek()[f.Path] {
-				paths = append(paths, f.Path)
-			}
-		}
-		if id == "cross-server-migrate" && direction.Peek() == "pull" {
-			paths = strings.Split(strings.TrimSpace(remotePath.Peek()), "\n")
-		}
-		if len(paths) == 0 || paths[0] == "" {
+		items := selected()
+		if len(items) == 0 {
 			toast("请至少选择一项")
 			return
 		}
@@ -162,222 +137,130 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 			toast("会话已断开")
 			return
 		}
-		if id == "file-batch-download" {
-			t.dialogOpen.Set("")
-			t.startTask(a, "下载", paths, func(path string) error {
-				return a.Client.Get(withQuery("/api/ssh/download", map[string]string{"session_id": sid, "path": path, "open_folder": "0"}), nil)
+		paths := make([]string, 0, len(items))
+		for _, f := range items {
+			paths = append(paths, f.Path)
+		}
+		if download {
+			summary := confirmSummary("确定下载已选的", items)
+			confirmDialog(ui.NewSignal(true), "确认批量下载", summary+"\n文件保存到下载目录下的「年月日-时分秒」子目录；文件夹将按原目录结构下载。", "下载", func() {
+				t.dialogOpen.Set("")
+				t.startTask(a, "下载", paths, func(path string) error {
+					return a.Client.Get(withQuery("/api/ssh/download", map[string]string{"session_id": sid, "path": path, "open_folder": "0"}), nil)
+				})
 			})
 			return
 		}
-		if id == "cross-server-migrate" {
-			serverID, _ := strconv.ParseInt(other.Peek(), 10, 64)
-			command, err := scpCommand(a.selectedServer(serverID), paths, dest.Peek(), direction.Peek() == "pull")
-			if err != nil {
-				toastError(err)
-				return
-			}
-			confirmDialog(ui.NewSignal(true), title, command, "执行", func() {
-				if t.SessionID == sid {
-					t.dialogOpen.Set("")
-					t.runCommand(command)
-				}
-			})
-			return
-		}
-		body := map[string]any{"paths": paths}
-		path := q("delete-batch")
-		if id == "file-migrate" {
-			if strings.TrimSpace(dest.Peek()) == "" {
-				toast("请输入目标目录")
-				return
-			}
-			path = q("migrate-batch")
-			body["mode"] = mode.Peek()
-			body["dest_dir"] = dest.Peek()
-		}
-		run := func() {
+		summary := confirmSummary("确定删除已选的", items)
+		confirmDialog(ui.NewSignal(true), "确认批量删除", summary, "删除", func() {
+			busy.Set(true)
 			go func() {
-				var resp struct{ Message string }
-				err := a.Client.Post(path, body, &resp)
+				var resp struct {
+					Message string   `json:"message"`
+					Deleted int      `json:"deleted"`
+					Failed  int      `json:"failed"`
+					Errors  []string `json:"errors"`
+				}
+				err := a.Client.Post(withQuery("/api/ssh/delete-batch", map[string]string{"session_id": sid, "dir": t.Path.Peek()}),
+					map[string]any{"paths": paths}, &resp)
 				a.schedule(func() {
+					busy.Set(false)
 					t.refreshFiles(a)
 					if err != nil {
 						toastError(err)
+						return
+					}
+					if resp.Failed > 0 {
+						detail := strings.Join(resp.Errors[:min(3, len(resp.Errors))], "\n")
+						toast(resp.Message + "，失败 " + strconv.Itoa(resp.Failed) + " 项\n" + detail)
 						return
 					}
 					toast(resp.Message)
 					t.dialogOpen.Set("")
 				})
 			}()
-		}
-		if title == "批量替换" {
-			path = q("replace-batch")
-			body["mode"] = mode.Peek()
-			body["search"] = search.Peek()
-			body["replace"] = repl.Peek()
-			preview := q("replace-preview")
-			go func() {
-				var resp struct {
-					Items []struct {
-						Path, Before, After, Error string
-						Changed                    bool
-					}
-				}
-				if err := a.Client.Post(preview, body, &resp); err != nil {
-					a.postError(err)
-					return
-				}
-				var lines []string
-				for _, v := range resp.Items {
-					if v.Error != "" {
-						lines = append(lines, v.Path+"  "+v.Error)
-					} else if v.Changed {
-						lines = append(lines, v.Path+"\n"+v.Before+"\n→ "+v.After)
-					}
-				}
-				a.schedule(func() {
-					if len(lines) == 0 {
-						toast("没有匹配项")
-						return
-					}
-					open := ui.NewSignal(true)
-					dialogFrame(open, "替换预览", pctW(80), 80, func() { ui.Text(strings.Join(lines, "\n\n")).Style(subtleSt) }, func() {
-						dlgDefaultButton("取消", func() { open.Set(false) })
-						dlgPrimaryButton("执行替换", func() { open.Set(false); run() })
-					})
-				})
-			}()
+		})
+	}
+	toolDialogShell(panel, t, title, func() {
+		if len(list) == 0 {
+			dlgEmpty("当前目录为空")
 			return
 		}
-		confirmDialog(ui.NewSignal(true), title, fmt.Sprintf("确定%s以下 %d 项？\n%s", title, len(paths), strings.Join(paths[:min(5, len(paths))], "\n")), "确定", run)
-	}
-	toolDialogShell(panel, t, title, pctW(75), 86, func() {
-		if id == "cross-server-migrate" {
-			var ids, names []string
-			for _, v := range a.Servers.Peek() {
-				if v.ID != t.ServerID && v.Type == "ssh" {
-					ids = append(ids, strconv.FormatInt(v.ID, 10))
-					names = append(names, v.Name+" · "+v.Host)
-				}
-			}
-			dlgToolbar(func() {
-				dlgSelect(direction, []string{"push", "pull"}, []string{"推送", "拉取"}, 110)
-				dlgSelect(other, ids, names, 250)
-				for _, action := range []string{"check", "install"} {
-					label := map[string]string{"check": "检测免密", "install": "同步公钥"}[action]
-					toolButton(label, func() {
-						serverID, _ := strconv.ParseInt(other.Peek(), 10, 64)
-						if serverID == 0 {
-							toast("请选择服务器")
-							return
-						}
-						endpoint := q(action + "-cross-trust")
-						do := func() {
-							go func() {
-								var resp struct{ Message string }
-								if err := a.Client.Post(endpoint, map[string]int64{"target_server_id": serverID}, &resp); err != nil {
-									a.postError(err)
-									return
-								}
-								a.schedule(func() { toast(resp.Message) })
-							}()
-						}
-						if action == "install" {
-							confirmDialog(ui.NewSignal(true), label, "将当前服务器公钥安装到 "+a.currentServerName(serverID)+"？", "确定", do)
-						} else {
-							do()
-						}
-					})
-				}
-			})
+		state := func() (bool, bool) {
+			n := len(checked.Get())
+			return len(list) > 0 && n == len(list), n > 0 && n < len(list)
 		}
-		ui.Show(func() bool { return direction.Get() == "pull" }, func() {
-			ui.TextArea(remotePath).Placeholder("对端源文件绝对路径，每行一项").Style(s.Of(s.Width(s.Fill), s.Grow(1)))
-		}, func() {
-			dlgToolbar(func() {
-				ui.TextInput(source).OnSubmit(load).Style(s.Grow(1))
-				dlgDefaultButton("进入", load)
-				dlgDefaultButton("全选", func() {
-					all := map[string]bool{}
-					for _, v := range files.Peek() {
-						all[v.Path] = true
-					}
-					checked.Set(all)
-				})
-				dlgDefaultButton("取消全选", func() { checked.Set(map[string]bool{}) })
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(0, 0, 8, 0), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
+			ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer))).OnClick(func() {
+				on, _ := state()
+				if on {
+					checked.Set(map[string]bool{})
+					return
+				}
+				all := map[string]bool{}
+				for _, f := range list {
+					all[f.Path] = true
+				}
+				checked.Set(all)
+			}).Children(func() {
+				checkBoxBox(func() bool { on, _ := state(); return on }, func() bool { _, m := state(); return m })
+				ui.Text(func() string { return fmt.Sprintf("全选（%d 项）", len(list)) }).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
 			})
-			ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-				ui.Column().Style(s.Width(s.Fill)).Children(func() {
-					ui.Dynamic(func() {
-						sel := checked.Get()
-						for _, v := range files.Get() {
-							ui.Row().Style(s.Of(s.Height(32), s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
-								mark := "☐"
-								if sel[v.Path] {
-									mark = "☑"
-								}
-								ui.Text(mark + "  " + v.Name).Style(s.Of(s.Grow(1), s.Cursor(s.CursorPointer))).OnClick(func() {
-									next := map[string]bool{}
-									for k, val := range sel {
-										next[k] = val
-									}
-									next[v.Path] = !next[v.Path]
-									checked.Set(next)
-								})
-								if v.IsDir {
-									toolButton("进入", func() { source.Set(v.Path); load() })
-								}
-							})
+			ui.Text(func() string { return fmt.Sprintf("已选 %d 项", len(checked.Get())) }).Style(subtleSt)
+		})
+		ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Children(func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
+				for _, f := range list {
+					f := f
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(38), s.Padding(8, 10), s.Gap(8), s.Align(s.Center),
+						s.Radius(6), s.Cursor(s.CursorPointer), s.Background(s.Transparent))).OnClick(func() {
+						next := map[string]bool{}
+						for k, v := range checked.Peek() {
+							next[k] = v
 						}
+						if next[f.Path] {
+							delete(next, f.Path)
+						} else {
+							next[f.Path] = true
+						}
+						checked.Set(next)
+					}).Children(func() {
+						checkBoxBox(func() bool { return checked.Get()[f.Path] }, func() bool { return false })
+						if f.IsDir {
+							icon("folder-open", 15, colAccentHover)
+						} else {
+							icon("document", 15, colTextMuted)
+						}
+						nameColor := colText
+						if f.IsDir {
+							nameColor = colAccentHover
+						}
+						ui.Text(f.Name).Style(s.Of(s.FontSize(13), s.TextColor(nameColor), s.Grow(1), s.MinWidth(0), s.SingleLine(true))).Tooltip(f.Name)
+						meta := formatSize(f.Size)
+						if f.IsDir {
+							meta = "文件夹"
+						}
+						ui.Text(meta).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.Shrink(0)))
 					})
-				})
+				}
 			})
 		})
-		if id == "file-migrate" {
-			dlgSelect(mode, []string{"copy", "move"}, []string{"复制", "移动"}, 150)
-		}
-		if id == "file-migrate" || id == "cross-server-migrate" {
-			field("目标目录", dest, "目标绝对路径")
-		}
-		if title == "批量替换" {
-			dlgSelect(mode, []string{"content", "filename"}, []string{"替换内容", "替换文件名"}, 160)
-			field("查找", search, "查找内容")
-			field("替换为", repl, "替换内容")
+		if download {
+			ui.Text("文件保存到下载目录下的「年月日-时分秒」子目录；文件夹将按原目录结构下载。").
+				Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.Shrink(0)))
 		}
 	}, func() {
 		dlgDefaultButton("取消", func() { t.dialogOpen.Set("") })
-		label := title
-		if title == "批量替换" {
-			label = "预览"
+		label, fn := "确认删除", submit
+		var btn ui.Element
+		if download {
+			btn = dlgPrimaryButton("确认下载", fn)
+			_ = label
+		} else {
+			btn = ui.Button("确认删除").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
+				s.Background(colDangerText), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).OnClick(fn)
 		}
-		dlgPrimaryButton(label, submit)
+		btn.Disabled(func() bool { return len(checked.Get()) == 0 || busy.Get() })
 	})
-}
-
-func scpCommand(other ServerItem, paths []string, dest string, pull bool) (string, error) {
-	if other.Type != "ssh" || other.Host == "" || other.Port < 1 || strings.ContainsAny(other.Host+other.Username, "\x00\r\n \t@/") || strings.HasPrefix(other.Host, "-") {
-		return "", fmt.Errorf("请选择有效的 SSH 服务器")
-	}
-	if len(paths) == 0 {
-		return "", fmt.Errorf("请选择文件")
-	}
-	quote := func(p string) string { return "'" + strings.ReplaceAll(p, "'", "'\\''") + "'" }
-	host := other.Host
-	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
-		host = "[" + host + "]"
-	}
-	if other.Username != "" {
-		host = other.Username + "@" + host
-	}
-	var args []string
-	for i, p := range append(append([]string{}, paths...), dest) {
-		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\x00\r\n") {
-			return "", fmt.Errorf("请输入有效绝对路径")
-		}
-		if pull == (i < len(paths)) {
-			p = host + ":" + p
-		}
-		args = append(args, quote(p))
-	}
-	return fmt.Sprintf("scp -r -P %d -- %s", other.Port, strings.Join(args, " ")), nil
 }

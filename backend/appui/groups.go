@@ -247,15 +247,6 @@ type layoutPrefs struct {
 	GroupID       int64
 }
 
-func (a *App) restoreLayout() {
-	var pref layoutPrefs
-	b, err := os.ReadFile(filepath.Join(database.DataDir(), "mygo-layout.json"))
-	if err == nil && json.Unmarshal(b, &pref) == nil {
-		a.Sidebar.Set(max(180, min(480, pref.Width)))
-		a.GroupFilter.Set(pref.GroupID)
-		a.favoriteTools.Set(pref.FavoriteTools)
-	}
-}
 func (a *App) saveLayout() {
 	data, _ := json.Marshal(layoutPrefs{Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(), FavoriteTools: a.favoriteTools.Peek()})
 	if err := os.WriteFile(filepath.Join(database.DataDir(), "mygo-layout.json"), data, 0600); err != nil {

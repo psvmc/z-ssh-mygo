@@ -242,6 +242,7 @@ var svgNames = map[*ui.SVG]string{
 	iconNotebookSVG:     "notebook",
 	iconMagicSVG:        "magic",
 	iconChevronDownSVG:  "chevron-down",
+	iconRankSVG:         "rank",
 	iconCheckSVG:        "check",
 }
 

@@ -10,16 +10,9 @@ import (
 )
 
 // toolDialogShell 工具对话框通用外壳：指定标题/宽度，body 填充内容，右下角关闭按钮。
-func toolDialogShell(panel ui.Element, t *TerminalTab, title string, width dlgWidth, height float32, body func(), footer func()) {
+func toolDialogShell(panel ui.Element, t *TerminalTab, title string, body func(), footer func()) {
 
-	panel.Style(s.Of(width.attr(), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12),
-		s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
-	if height > 0 {
-		panel.Style(s.Of(width.attr(), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12),
-			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG}), s.Height(s.Percent(height))))
-	}
+	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 		s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 		ui.Text(title).Style(titleSt)
@@ -89,7 +82,7 @@ func renderToolDialog(app *App, t *TerminalTab, spec *toolSpec, panel ui.Element
 // genericToolDialog 通用回退（声明式工具定义）。
 func genericToolDialog(app *App, t *TerminalTab, spec *toolSpec, panel ui.Element) {
 
-	panel.Style(s.Of(dialogSt, s.Width(s.Percent(88)), s.Height(s.Percent(86)), s.MaxWidth(1320)))
+	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(dialogHeaderSt).Children(func() {
 		ui.Text(spec.Title).Style(titleSt)
 		ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).
@@ -142,7 +135,7 @@ func systemInfoDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "系统信息", pxW(560), 0, func() {
+	toolDialogShell(panel, t, "系统信息", func() {
 		openLoad(load)
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Background(colSurface), s.Overflow(s.Clip))).Children(func() {
@@ -217,7 +210,7 @@ func portQueryDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "端口查询", pctW(72), 90, func() {
+	toolDialogShell(panel, t, "端口查询", func() {
 		openLoad(load)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 			dlgSelect(proto, []string{"all", "TCP", "UDP"}, []string{"全部", "TCP", "UDP"}, 120)
@@ -344,7 +337,7 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "进程管理", pctW(88), 90, func() {
+	toolDialogShell(panel, t, "进程管理", func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -472,7 +465,7 @@ func ipListDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "当前服务器 IP 列表", pctW(60), 0, func() {
+	toolDialogShell(panel, t, "当前服务器 IP 列表", func() {
 		openLoad(load)
 		dlgTableWrap(func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.MaxHeight(420))).Children(func() {
@@ -586,7 +579,7 @@ func dirUsageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "目录占用分析", pctW(72), 90, func() {
+	toolDialogShell(panel, t, "目录占用分析", func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -723,7 +716,7 @@ func commandHistoryDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "历史命令", pctW(78), 90, func() {
+	toolDialogShell(panel, t, "历史命令", func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -814,7 +807,7 @@ func journalLogDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "系统日志", pctW(85), 90, func() {
+	toolDialogShell(panel, t, "系统日志", func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -902,7 +895,7 @@ func networkDiagDialog(app *App, t *TerminalTab, panel ui.Element) {
 		}()
 	}
 	ui.Watch(tab.Get, func(int, int) { output.Set("") })
-	dialogFrameSwitchTool(panel, "网络诊断", pctW(72), 80, tab, labels, func() {
+	dialogFrameSwitchTool(panel, "网络诊断", tab, labels, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.DynamicOn(tab.Get, func(idx int) {
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
@@ -1019,7 +1012,7 @@ func serverMonitorDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	dialogFrameSwitchTool(panel, "服务器监控", pctW(90), 88, tab, []string{"总览", "内存占用排行", "CPU占用排行"}, func() {
+	dialogFrameSwitchTool(panel, "服务器监控", tab, []string{"总览", "内存占用排行", "CPU占用排行"}, func() {
 		ui.Dynamic(func() {
 			idx := tab.Get()
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Overflow(s.Scroll))).Children(func() {
@@ -1166,7 +1159,7 @@ func timeSyncDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	toolDialogShell(panel, t, "系统时间 / 时区 / NTP", pctW(82), 90, func() {
+	toolDialogShell(panel, t, "系统时间 / 时区 / NTP", func() {
 		openLoad(load)
 		ui.Dynamic(func() {
 			if loading.Get() {
@@ -1324,7 +1317,7 @@ func memoryDiagnoseDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	dialogFrameSwitchTool(panel, "内存 / Swap / OOM 排查", pctW(88), 88, tab, labels, func() {
+	dialogFrameSwitchTool(panel, "内存 / Swap / OOM 排查", tab, labels, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.Dynamic(func() {
 				if loading.Get() {
@@ -1355,21 +1348,21 @@ func memoryDiagnoseDialog(app *App, t *TerminalTab, panel ui.Element) {
 				ui.DynamicOn(tab.Get, func(idx int) {
 					switch idx {
 					case 0:
-						if len(oom.Get()) == 0 {
+						if len(oom.Peek()) == 0 {
 							dlgEmpty("暂无 OOM 事件")
 							return
 						}
-						m := appuiTable(oom.Get(), []string{"time", "process", "pid", "detail"})
+						m := appuiTable(oom.Peek(), []string{"time", "process", "pid", "detail"})
 						ui.Table(m, rowKey, []ui.TableColumn{
 							{Title: "时间", Width: 210}, {Title: "进程", Width: 130}, {Title: "PID", Width: 80}, {Title: "原始日志", Width: 0, MinWidth: 300},
 						}, rowCell).Label("OOM 事件")
 					case 1:
-						if len(swaps.Get()) == 0 {
+						if len(swaps.Peek()) == 0 {
 							dlgEmpty("暂无 Swap 设备")
 							return
 						}
-						m := appuiTable(swaps.Get(), []string{"filename", "type", "size_mb", "used_mb", "priority"})
-						for i, v := range swaps.Get() {
+						m := appuiTable(swaps.Peek(), []string{"filename", "type", "size_mb", "used_mb", "priority"})
+						for i, v := range swaps.Peek() {
 							for j, key := range []string{"size_mb", "used_mb"} {
 								if n, ok := v[key].(float64); ok {
 									m[i][strconv.Itoa(2+j)] = formatSize(int64(n * 1048576))
@@ -1380,12 +1373,12 @@ func memoryDiagnoseDialog(app *App, t *TerminalTab, panel ui.Element) {
 							{Title: "设备 / 文件", Width: 0, MinWidth: 180}, {Title: "类型", Width: 110}, {Title: "大小", Width: 110}, {Title: "已用", Width: 110}, {Title: "优先级", Width: 90},
 						}, rowCell).Label("Swap 明细")
 					case 2:
-						if len(top.Get()) == 0 {
+						if len(top.Peek()) == 0 {
 							dlgEmpty("暂无内存占用数据")
 							return
 						}
-						m := appuiTable(top.Get(), []string{"name", "exe_path", "memory_mb", "memory_percent"})
-						for i, v := range top.Get() {
+						m := appuiTable(top.Peek(), []string{"name", "exe_path", "memory_mb", "memory_percent"})
+						for i, v := range top.Peek() {
 							if m[i]["1"] == "" {
 								m[i]["1"] = MapString(v, "command")
 							}
@@ -1402,7 +1395,7 @@ func memoryDiagnoseDialog(app *App, t *TerminalTab, panel ui.Element) {
 					case 3:
 						ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12), s.Radius(8),
 							s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colTermScreenBG), s.Overflow(s.Scroll))).Children(func() {
-							ui.Text("free -m\n" + rawFree.Get() + "\n\nswapon -s\n" + rawSwap.Get() + "\n\ndmesg / journalctl OOM\n" + rawOOM.Get()).
+							ui.Text("free -m\n" + rawFree.Peek() + "\n\nswapon -s\n" + rawSwap.Peek() + "\n\ndmesg / journalctl OOM\n" + rawOOM.Peek()).
 								Style(s.Of(s.FontSize(12), s.Font("Consolas, monospace"), s.TextColor(colText), s.LineHeight(1.55)))
 						})
 					}
@@ -1474,7 +1467,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "定时任务管理", pctW(85), 80, func() {
+	toolDialogShell(panel, t, "定时任务管理", func() {
 		openLoad(load)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 			dlgSearchInput(keyword, "搜索任务...", 0)
@@ -1542,8 +1535,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		})
 		ui.Dialog(addOpen, func(panel ui.Element) {
-			panel.Style(s.Of(s.Width(480), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Radius(12), s.Overflow(s.Clip),
-				s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder)))
+			panel.Style(toolDialogPanelStyle())
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
 				s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Align(s.Center))).Children(func() {
 				ui.Text("添加定时任务").Style(titleSt)
@@ -1626,7 +1618,7 @@ func firewallManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "防火墙规则管理", pctW(85), 80, func() {
+	toolDialogShell(panel, t, "防火墙规则管理", func() {
 		openLoad(load)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
 			dlgSelect(tableSel, []string{"filter", "nat", "mangle"}, []string{"filter", "nat", "mangle"}, 110)
@@ -1721,8 +1713,7 @@ func firewallManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		})
 		ui.Dialog(addOpen, func(panel ui.Element) {
-			panel.Style(s.Of(s.Width(460), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Radius(12), s.Overflow(s.Clip),
-				s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder)))
+			panel.Style(toolDialogPanelStyle())
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
 				s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Align(s.Center))).Children(func() {
 				ui.Text("添加防火墙规则").Style(titleSt)
@@ -1815,7 +1806,7 @@ func diskManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "磁盘管理", pctW(88), 80, func() {
+	toolDialogShell(panel, t, "磁盘管理", func() {
 		openLoad(load)
 		dlgTableWrap(func() {
 			cols := []ui.TableColumn{
@@ -1967,7 +1958,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	dialogFrameSwitchTool(panel, "用户管理", pctW(88), 88, tab, []string{"用户", "用户组"}, func() {
+	dialogFrameSwitchTool(panel, "用户管理", tab, []string{"用户", "用户组"}, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 				ui.Dynamic(func() {
@@ -2179,7 +2170,7 @@ func shellJobManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	toolDialogShell(panel, t, "任务管理", pctW(85), 80, func() {
+	toolDialogShell(panel, t, "任务管理", func() {
 		openLoad(load)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 			ui.Dynamic(func() {
@@ -2297,7 +2288,7 @@ func logAnalysisDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "项目日志", pctW(80), 88, func() {
+	toolDialogShell(panel, t, "项目日志", func() {
 		logBrowser(app, sessionID, path)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 
@@ -2397,7 +2388,7 @@ func nginxManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		}()
 	}
 	ui.Watch(tab.Get, func(int, int) { load() })
-	dialogFrameSwitchTool(panel, "Nginx 管理", pctW(88), 88, tab, []string{"证书管理", "服务管理"}, func() {
+	dialogFrameSwitchTool(panel, "Nginx 管理", tab, []string{"证书管理", "服务管理"}, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 				ui.Text("配置目录").Style(labelSt)
@@ -2478,17 +2469,10 @@ func openLoad(load func()) {
 }
 
 // dialogFrameSwitchTool 工具对话框的分段头部外壳：open 由 t.dialogOpen 等于 id 驱动。
-func dialogFrameSwitchTool(panel ui.Element, title string, width dlgWidth, height float32,
+func dialogFrameSwitchTool(panel ui.Element, title string,
 	tabs *ui.Signal[int], labels []string, body func(), footer func()) {
 
-	panel.Style(s.Of(width.attr(), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12),
-		s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
-	if height > 0 {
-		panel.Style(s.Of(width.attr(), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12),
-			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG}), s.Height(s.Percent(height))))
-	}
+	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 		s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 28, 0, 0))).Children(func() {
@@ -2504,4 +2488,12 @@ func dialogFrameSwitchTool(panel ui.Element, title string, width dlgWidth, heigh
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
 			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(footer)
 	}
+}
+
+// toolDialogPanelStyle 所有工具弹窗统一尺寸：窗口宽度 96%、高度 92%。
+func toolDialogPanelStyle() s.Attr {
+	return s.Of(s.Width(s.Percent(96)), s.Height(s.Percent(92)), s.MaxWidth(s.Percent(96)),
+		s.Padding(0), s.Gap(0), s.Radius(12),
+		s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG}))
 }

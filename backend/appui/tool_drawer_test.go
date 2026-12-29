@@ -44,7 +44,7 @@ func TestDrawerLayout(t *testing.T) {
 				t.Fatal(view.Texts())
 			}
 			a.favoriteTools.Set(nil)
-			a.restoreLayout()
+			a.restoreLayoutAtStartup()
 			view.Frame()
 			if !view.HasExactText("Docker管理") {
 				t.Fatal("favorite not restored")

@@ -77,9 +77,25 @@ func TestToolBuild(t *testing.T) {
 		tab.dialogOpen.Set(id)
 		show.Frame()
 		if id == "file-batch-delete" {
-			if !show.HasExactText("全选") {
+			if !show.HasExactText("全选（2 项）") {
 				t.Fatal(show.Texts())
 			}
+		}
+		if id == "file-batch-download" {
+			if !show.HasExactText("确认下载") {
+				t.Fatal(show.Texts())
+			}
+		}
+		tab.dialogOpen.Set("")
+		show.Frame()
+	}
+	for _, id := range []string{"file-migrate", "cross-server-migrate", "batch-replace"} {
+		tab.dialogOpen.Set(id)
+		show.Frame()
+		show.Frame()
+		want := map[string]string{"file-migrate": "迁移方式", "cross-server-migrate": "PUSH（当前 → 其他）", "batch-replace": "替换规则"}[id]
+		if !show.HasExactText(want) {
+			t.Fatal(id, show.Texts())
 		}
 		tab.dialogOpen.Set("")
 		show.Frame()
@@ -234,11 +250,14 @@ func TestQuickCommandList(t *testing.T) {
 	if !show.HasExactText("示例命令") {
 		t.Fatal(show.Texts())
 	}
-	if err := show.Click("+ 添加指令"); err != nil {
+	if err := show.Click("＋ 添加指令"); err != nil {
 		t.Fatal(err)
 	}
 	show.Frame()
 	if !show.HasExactText("保存") {
+		t.Fatal(show.Texts())
+	}
+	if !show.HasExactText("添加常用指令") {
 		t.Fatal(show.Texts())
 	}
 }

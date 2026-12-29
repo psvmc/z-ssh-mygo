@@ -94,7 +94,7 @@ func partitionDialog(a *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "磁盘分区", pctW(92), 90, func() {
+	toolDialogShell(panel, t, "磁盘分区", func() {
 		dlgToolbar(func() {
 			segmentedTabs(mode, []string{"标准分区", "LVM 分区"})
 			ui.Text(func() string {

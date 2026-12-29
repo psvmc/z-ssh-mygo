@@ -422,7 +422,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		})
 	}
 
-	toolDialogShell(panel, t, "服务管理", pctW(82), 90, func() {
+	toolDialogShell(panel, t, "服务管理", func() {
 		openLoad(load)
 
 		// 工具栏：状态筛选胶囊 + 搜索 + 数量 + 更新时间 + 刷新
@@ -469,7 +469,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Radius(8), s.Align(s.Center),
 				s.Background(colDangerSoft), s.BorderWidth(1), s.BorderColor(colDangerText))).Children(func() {
 				icon("warning", 15, colDangerText)
-				ui.Text("刷新失败："+errMsg.Get()).Style(s.Of(s.FontSize(12), s.TextColor(colDangerText), s.Grow(1)))
+				ui.Text("刷新失败：" + errMsg.Get()).Style(s.Of(s.FontSize(12), s.TextColor(colDangerText), s.Grow(1)))
 				coloredToolButton("重试", colDangerText, colSurface, colDangerText, load)
 			})
 		})
@@ -527,9 +527,9 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			// 数据表格（排序/筛选/搜索时原地更新，保持滚动位置）
 			ui.Show(func() bool { return len(shown.Get()) > 0 }, func() {
 				cols := []ui.TableColumn{
-					{Title: "服务名", Width: 0, MinWidth: 190, Sortable: true},
-					{Title: "服务地址", Width: 0, MinWidth: 220, Sortable: true},
-					{Title: "描述", Width: 0, MinWidth: 180},
+					{Title: "服务名", Width: 0, Sortable: true},
+					{Title: "服务地址", Width: 0, Sortable: true},
+					{Title: "描述", Width: 0},
 					{Title: "状态", Width: 120, Sortable: true},
 					{Title: "操作", Width: 210, Align: s.Center},
 				}
@@ -574,7 +574,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					case 4:
 						actionButtons(v)
 					}
-				}).Sort(sortSig).RowHeight(52).Select(selected).OnActivate(func(v serviceItem) {
+				}).Sort(sortSig).Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).RowHeight(52).Select(selected).OnActivate(func(v serviceItem) {
 					c := v
 					detail.Set(&c)
 				}).RowLabel(func(v serviceItem) string { return v.Name + " " + v.Description }).Label("服务列表")
@@ -590,9 +590,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		if v == nil {
 			return
 		}
-		panel.Style(s.Of(s.Width(s.Percent(52)), s.MaxWidth(s.Percent(92)), s.MinWidth(480), s.Padding(0), s.Gap(0),
-			s.Radius(12), s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
+		panel.Style(toolDialogPanelStyle())
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 			ui.Text("服务详情").Style(titleSt)

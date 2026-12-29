@@ -420,7 +420,7 @@ type statItem struct {
 
 // serviceStatsDialog 复刻 ServiceStatsDialog：80% 宽，ServiceStatsPanel 布局（工具栏 + 表格 + 复制按钮）。
 func serviceStatsDialog(a *App) {
-	dialogFrame(a.StatsDialog, "服务统计", pctW(80), 90, func() { serviceStatsPanel(a, false) }, func() { dlgPrimaryButton("关闭", func() { a.StatsDialog.Set(false) }) })
+	dialogFrame(a.StatsDialog, "服务统计", pctW(96), 92, func() { serviceStatsPanel(a, false) }, func() { dlgPrimaryButton("关闭", func() { a.StatsDialog.Set(false) }) })
 }
 
 func (a *App) statsView() {
@@ -565,8 +565,7 @@ func serviceStatsPanel(a *App, standalone bool) {
 	})
 	// 添加服务表单
 	ui.Dialog(formOpen, func(panel ui.Element) {
-		panel.Style(s.Of(pxW(520).attr(), s.Padding(0), s.Radius(12), s.Overflow(s.Clip),
-			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder)))
+		panel.Style(toolDialogPanelStyle())
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
 			s.Justify(s.SpaceBetween), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 			ui.Text(func() string {

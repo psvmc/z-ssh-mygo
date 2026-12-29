@@ -212,7 +212,18 @@ func toolByID(id string) *toolSpec {
 func registerTerminalDialogs(app *App, t *TerminalTab) {
 	toolDrawer(app, t)
 	ui.DialogFor(t.dialogOpen, func(id string, panel ui.Element) {
-		if strings.HasPrefix(id, "file-batch") || id == "file-migrate" || id == "batch-replace" || id == "cross-server-migrate" {
+		switch id {
+		case "file-migrate":
+			fileMigrateDialog(app, t, panel)
+			return
+		case "cross-server-migrate":
+			crossMigrateDialog(app, t, panel)
+			return
+		case "batch-replace":
+			batchReplaceDialog(app, t, panel)
+			return
+		}
+		if strings.HasPrefix(id, "file-batch") {
 			t.batchDialog(app, id, panel)
 			return
 		}

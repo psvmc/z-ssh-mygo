@@ -97,5 +97,7 @@ var (
 
 	iconChevronDownSVG = parseIcon(`<path d="M6 9l6 6 6-6"/>`)
 
+	iconRankSVG = parseIcon(`<circle cx="9" cy="6" r="1.2" fill="currentColor"/><circle cx="15" cy="6" r="1.2" fill="currentColor"/><circle cx="9" cy="12" r="1.2" fill="currentColor"/><circle cx="15" cy="12" r="1.2" fill="currentColor"/><circle cx="9" cy="18" r="1.2" fill="currentColor"/><circle cx="15" cy="18" r="1.2" fill="currentColor"/>`)
+
 	iconCheckSVG = parseIcon(`<path d="M5 12l5 5L20 7"/>`)
 )

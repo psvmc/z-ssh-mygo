@@ -76,7 +76,7 @@ func dockerLogs(a *App, sid string, v dockerService) {
 			a.schedule(func() { logs.Set(resp.Logs) })
 		}()
 	}
-	dialogFrame(open, "最近 500 行日志 - "+v.Name, pctW(80), 80, func() {
+	dialogFrame(open, "最近 500 行日志 - "+v.Name, pctW(96), 92, func() {
 		ui.TextArea(logs).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Font("Consolas, monospace"), s.FontSize(13)))
 		openLoad(load)
 	}, func() {
@@ -89,7 +89,7 @@ func dockerLogs(a *App, sid string, v dockerService) {
 func largestFiles(a *App, sid, path string) {
 	open := ui.NewSignal(true)
 	rows := ui.NewSignalFunc([]terminal.DirUsageEntry{}, nil)
-	dialogFrame(open, "最大文件 · "+path, pctW(70), 75, func() {
+	dialogFrame(open, "最大文件 · "+path, pctW(96), 92, func() {
 		ui.Table(rows, func(v terminal.DirUsageEntry) string { return v.Path }, []ui.TableColumn{{Title: "文件路径", MinWidth: 220}, {Title: "占用", Width: 120}, {Title: "操作", Width: 80}}, func(v terminal.DirUsageEntry, col int) {
 			switch col {
 			case 0:

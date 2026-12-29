@@ -1,7 +1,10 @@
 package appui
 
 import (
+	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"z-ssh-mygo/backend/internal/database"
 	"z-ssh-mygo/backend/internal/dialog"
 	"z-ssh-mygo/backend/internal/terminal"
 	"z-ssh-mygo/backend/internal/version"
@@ -137,7 +141,7 @@ type App struct {
 }
 
 func NewApp(ssh *terminal.Manager) *App {
-	return &App{
+	a := &App{
 		Client:         NewClient(ssh),
 		SSH:            ssh,
 		ActiveTab:      ui.NewSignal("main"),
@@ -170,6 +174,21 @@ func NewApp(ssh *terminal.Manager) *App {
 		SyncBusy:       ui.NewSignal(false),
 		StatusDialog:   ui.NewSignal(false),
 	}
+	a.restoreLayoutAtStartup()
+	return a
+}
+
+// restoreLayoutAtStartup 在创建 UI 之前应用上次保存的布局偏好。
+// （在视图构建体内写信号会触发 MyGo 引擎的写入时机告警，故提前到 NewApp 中执行。）
+func (a *App) restoreLayoutAtStartup() {
+	var pref layoutPrefs
+	b, err := os.ReadFile(filepath.Join(database.DataDir(), "mygo-layout.json"))
+	if err != nil || json.Unmarshal(b, &pref) != nil {
+		return
+	}
+	a.Sidebar.Set(max(180, min(480, pref.Width)))
+	a.GroupFilter.Set(pref.GroupID)
+	a.favoriteTools.Set(pref.FavoriteTools)
 }
 
 // schedule 在主线程执行 UI 状态更新。
@@ -233,7 +252,6 @@ func (a *App) View() *ui.Content { return ui.View(a.view) }
 func (a *App) view() {
 	c := ui.Current()
 	a.post = c.Post
-	a.restoreLayout()
 	applyTheme(c, a.Settings.Peek().AppTheme)
 
 	ui.Column().Style(rootCol).Children(func() {
