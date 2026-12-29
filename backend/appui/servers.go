@@ -1,0 +1,942 @@
+package appui
+
+import (
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// serverManageView 复刻参考 ServerManagePanel：
+// 顶部 48 搜索+更多+添加服务器；左侧可调宽度 分组树；右侧 10px 留白内的白色圆角面板（头部标题+类型筛选+导出+表格）。
+func serverManageView(a *App) ui.Element {
+	selected := ui.NewSignal(int64(0))
+
+	return ui.Column().Style(s.Of(fullSize, s.Gap(0), s.Background(colBG))).Children(func() {
+		// ---- 页头 ----
+		ui.Row().Style(toolbarSt).Children(func() {
+			// 搜索框
+			ui.Row().Style(s.Of(s.Width(440), s.Height(32), s.MaxWidth(440), s.MinWidth(160), s.Radius(8),
+				s.Background(colBG), s.BorderWidth(1), s.BorderColor(colBorder), s.Align(s.Center),
+				s.Padding(0, 8), s.Gap(6))).Children(func() {
+				icon("search", 14, colTextMuted)
+				ui.TextInput(a.Keyword).Placeholder("搜索名称或 IP…").
+					Style(s.Of(s.Grow(1), s.MinWidth(0), s.BorderWidth(0), s.Background(s.Transparent), s.Padding(0)))
+				ui.Show(func() bool { return a.Keyword.Get() != "" }, func() { ui.Text("×").Style(subtleSt).OnClick(func() { a.Keyword.Set("") }) })
+			})
+			ui.Spacer()
+			// 更多（下拉：导入/导出、连接日志、状态监控、同步设置、偏好设置、应用简介）
+			ui.Box().Label("更多").Tooltip("更多").Children(func() { icon("more", 16, colText) }).Menu(func(m *ui.Menu) {
+				m.Item("导入/导出").OnClick(func() { a.ImportDialog.Set(true) })
+				m.Item("连接日志").OnClick(func() { a.openLogsDialog() })
+				m.Item("状态监控").OnClick(func() { a.openStatusDialog() })
+				m.Item("同步设置").OnClick(func() { a.openSyncDialog() })
+				m.Item("偏好设置").OnClick(func() { a.openPrefsDialog() })
+				m.Separator()
+				m.Item("应用简介").OnClick(func() { a.AboutDialog.Set(true) })
+			}).Style(s.Of(s.Height(32), s.Width(34), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Background(colBG),
+				s.BorderWidth(1), s.BorderColor(colBorder), s.Cursor(s.CursorPointer)))
+			ui.PrimaryButton("+ 添加服务器").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
+				s.Background(colAccent), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).
+				OnClick(func() { a.openServerDialog(0) })
+		})
+
+		// ---- 主体：左侧分组 + 右侧面板 ----
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))).Children(func() {
+			// 分组侧栏（参考 sidebar：sidebar 背景、1px 右边框）
+			ui.Column().Style(s.Of(s.Dynamic(func() s.Attr { return s.Width(a.Sidebar.Get()) }), s.MinWidth(180), s.Height(s.Fill),
+				s.Background(colSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colBorder))).Children(func() {
+				// sidebar-header：14/18/14/16 内边距、surface 背景、底部边框
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(14, 18, 14, 16), s.Align(s.Center),
+					s.Justify(s.SpaceBetween), s.Background(colSurface),
+					s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+					ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+						icon("folder-open", 15, colAccent)
+						ui.Text("分组").Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText),
+							s.LetterSpacing(0.4)))
+					})
+					ui.Box().Style(s.Of(s.Width(28), s.Height(28), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+						s.Cursor(s.CursorPointer))).Tooltip("添加分组").OnClick(func() { a.openGroupDialog(0) }).Children(func() {
+						icon("folder-add", 15, colTextMuted)
+					})
+				})
+				// 多级分组树：按 parent_id 递归嵌套，服务器按分组归属显示在分组下
+				ui.Dynamic(func() {
+					ui.ScrollView().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8, 16, 12, 10))).Children(func() {
+						ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(1))).Children(func() {
+							for _, root := range a.groupTreeSnapshot() {
+								groupNodeView(a, root, 0)
+							}
+						})
+					})
+				})
+			})
+
+			resizeHandle(a.Sidebar, 180, 480, 1, a.saveLayout)
+			// 右侧内容区（.main-content：10px 内边距）
+			ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(10), s.Background(colBG))).Children(func() {
+				// 服务器面板（白底、圆角 10、边框、阴影）
+				ui.Column().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Background(colSurface), s.Radius(10),
+					s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Clip),
+					s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: colShadow}))).Children(func() {
+					// server-panel__header：padding 12/14，底部边框
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Align(s.Center),
+						s.Justify(s.SpaceBetween), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+						// 左侧：标题 + 副标题 + 当前分组操作
+						ui.Row().Style(s.Of(s.Gap(12), s.Align(s.Center), s.MinWidth(0))).Children(func() {
+							ui.Box().Style(s.Of(s.Width(40), s.Height(40), s.Radius(10), s.Align(s.Center),
+								s.Justify(s.Center), s.Background(colAccentSoft))).Children(func() {
+								icon("monitor", 20, colAccentHover)
+							})
+							ui.Column().Style(s.Of(s.MinWidth(0), s.Gap(2))).Children(func() {
+								ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+									ui.Text(func() string { return a.currentGroupName() }).Style(h2St)
+									ui.Show(func() bool { return a.GroupFilter.Get() > 0 }, func() {
+
+										ui.Box().Style(s.Of(s.Width(28), s.Height(28), s.Radius(6), s.Align(s.Center),
+											s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(colBorder),
+											s.Background(colSurface), s.Cursor(s.CursorPointer))).Tooltip("编辑分组").
+											OnClick(func() { a.openGroupDialog(a.GroupFilter.Peek()) }).Children(func() {
+											icon("edit", 14, colAccentHover)
+										})
+										ui.Box().Style(s.Of(s.Width(28), s.Height(28), s.Radius(6), s.Align(s.Center),
+											s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(colBorder),
+											s.Background(colSurface), s.Cursor(s.CursorPointer))).Tooltip("删除分组").
+											OnClick(func() { a.deleteGroup(a.GroupFilter.Peek()) }).Children(func() {
+											icon("delete", 14, colDangerText)
+										})
+									})
+								})
+								ui.Text(func() string { return a.serverPanelSubtitle() }).Style(subtleSt)
+							})
+						})
+						// 中间：类型筛选（共 N 台 / SSH / RDP，数量随服务器信号更新）
+						ui.Row().Style(s.Of(s.Gap(2), s.Padding(3), s.Radius(10), s.BorderWidth(1),
+							s.BorderColor(colBorder), s.Background(colMuted), s.Align(s.Center))).Children(func() {
+							ui.Dynamic(func() {
+								total, sshN, rdpN := a.serverTypeCounts()
+								typeTab(a, "all", "共 "+strconv.Itoa(total)+" 台")
+								typeTab(a, "ssh", "SSH "+strconv.Itoa(sshN))
+								typeTab(a, "rdp", "RDP "+strconv.Itoa(rdpN))
+							})
+						})
+						// 右侧：导出 Excel
+						ui.Button("导出 Excel").Disabled(func() bool { return len(a.filteredServersForBind()) == 0 }).
+							Style(s.Of(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.Radius(7),
+								s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+								s.Cursor(s.CursorPointer))).OnClick(a.exportServers)
+					})
+
+					// 服务器表格
+					ui.Column().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Background(colSurface))).Children(func() {
+						ui.Dynamic(func() {
+							if len(a.filteredServersForBind()) == 0 {
+								ui.Box().Style(s.Of(s.Height(36), s.Width(s.Fill), s.Overflow(s.Clip))).Children(func() { a.serverTable(selected) })
+								ui.Column().Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12))).Children(func() {
+									icon("folder-open", 64, colBorder)
+									ui.Text(a.emptyHint()).Style(subtleSt)
+									if strings.TrimSpace(a.Keyword.Get()) == "" {
+										dlgPrimaryButton("+ 添加第一台服务器", func() { a.openServerDialog(0) })
+									}
+
+								})
+								return
+							}
+							a.serverTable(selected)
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// typeTab 参考分段筛选（.file-migrate-mode__switch）：选中绿色实心白字。
+func typeTab(a *App, id, label string) {
+	active := func() bool { return a.TypeFilter.Get() == id }
+	ui.Row().Style(s.Of(s.Height(28), s.Gap(5), s.Padding(0, 10), s.MinWidth(88), s.Radius(7), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.Background(colAccent), s.TextColor(colAccentWhite))
+			}
+			return s.Of(s.Background(s.Transparent), s.TextColor(colTextMuted))
+		}))).OnClick(func() { a.TypeFilter.Set(id) }).Children(func() {
+		ui.Icon(svgByName(map[string]string{"all": "list", "ssh": "connection", "rdp": "monitor"}[id])).Style(s.Of(s.Width(14), s.Height(14), s.Dynamic(func() s.Attr {
+			if active() {
+				return s.TextColor(colAccentWhite)
+			}
+			return s.TextColor(colTextMuted)
+		})))
+		ui.Text(label).Style(s.Of(s.FontSize(13), s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.FontWeight(s.Medium), s.TextColor(colAccentWhite))
+			}
+			return s.TextColor(colTextMuted)
+		})))
+	})
+}
+
+// serverTable 参考 ServerTable：列 # / 类型 / 名称(名称+分组) / 地址(主机+端口) / 用户名 / 操作。
+func (a *App) serverTable(selected *ui.Signal[int64]) {
+	cols := []ui.TableColumn{
+		{Title: "#", Width: 52, Align: s.Center},
+		{Title: "类型", Width: 108, Align: s.Center},
+		{Title: "名称", Width: 0, MinWidth: 120, Sortable: true},
+		{Title: "地址", Width: 180, Sortable: true},
+		{Title: "用户名", Width: 112},
+		{Title: "操作", Width: 220, Align: s.Center},
+	}
+	rows := a.filteredServersForBind()
+	index := map[int64]int{}
+	for i, row := range rows {
+		index[row.ID] = i + 1
+	}
+	ui.Table(rows, func(v ServerItem) int64 { return v.ID }, cols, func(v ServerItem, col int) {
+		switch col {
+		case 0:
+			ui.Text(strconv.Itoa(index[v.ID])).Style(subtleSt)
+		case 1:
+			a.protoBadge(v.Type)
+		case 2:
+			ui.Column().Style(s.Of(s.Gap(2), s.Cursor(s.CursorPointer))).Tooltip(v.Name + "（双击连接）").OnPointer(func(e ui.PointerEvent) {
+				if e.Kind == ui.PointerPress && e.Button == 0 && e.Clicks == 2 {
+					a.connectRow(v)
+				}
+			}).Children(func() {
+				ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
+					ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+					copyChip(a, v.Name)
+				})
+				ui.Text(func() string {
+					if v.GroupName == "" {
+						return "未分组"
+					}
+					return v.GroupName
+				}()).Style(subtleSt)
+			})
+		case 3:
+			ui.Column().Style(s.Of(s.Gap(2))).Children(func() {
+				ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
+					ui.Box().Style(s.Of(s.Padding(3, 8), s.Radius(5), s.Background(colCodeBG),
+						s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
+						ui.Text(v.Host).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.NoWrap(true)))
+					})
+					copyChip(a, v.Host)
+				})
+				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
+					ui.Text("port").Style(s.Of(s.FontSize(10), s.FontWeight(s.Semibold), s.Padding(0, 6),
+						s.Radius(4), s.TextColor(colTextMuted), s.Background(colMuted),
+						s.BorderWidth(1), s.BorderColor(colBorder)))
+					ui.Text(strconv.Itoa(v.Port)).Style(subtleSt)
+				})
+			})
+		case 4:
+			ui.Text(func() string {
+				if v.Username == "" {
+					return "—"
+				}
+				return v.Username
+			}()).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
+		case 5:
+			ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+				if v.Type == "rdp" {
+					coloredToolButton("连接", colAccentHover, colAccentSoft,
+						s.LightDark(s.RGBA(34, 197, 94, 0.22), s.RGBA(52, 211, 153, 0.3)),
+						func() { a.connectServer(v, "rdp") })
+				} else {
+					coloredToolButton("连接", colAccentHover, colAccentSoft,
+						s.LightDark(s.RGBA(34, 197, 94, 0.22), s.RGBA(52, 211, 153, 0.3)),
+						func() { a.openTerminalTab(v.ID, v.Name) })
+				}
+				coloredToolButton("编辑", colInfoText, colInfoSoft, colInfoBorder, func() { a.openServerDialog(v.ID) })
+				ui.MenuButton("更多", func(m *ui.Menu) {
+					m.Item("创建副本").OnClick(func() { a.cloneServer(v.ID) })
+					m.Item("删除").OnClick(func() { a.deleteServer(v.ID) })
+				})
+			})
+		}
+	}).Sort(a.ServerSort).RowHeight(64).Select(selected).OnActivate(func(v ServerItem) {
+		a.connectRow(v)
+	}).RowLabel(func(v ServerItem) string { return v.Name + " " + v.Host }).Label("服务器列表")
+}
+
+func (a *App) connectRow(v ServerItem) {
+	if v.Type == "rdp" {
+		a.connectServer(v, "rdp")
+		return
+	}
+	a.openTerminalTab(v.ID, v.Name)
+}
+
+func copyChip(a *App, text string) ui.Element {
+	return ui.Box().Style(s.Of(s.Width(22), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer), s.Background(s.Transparent))).Tooltip("复制").OnClick(func() {
+		if c := ui.Current(); c != nil {
+			c.WriteClipboard(text)
+		}
+		a.schedule(func() { toast("已复制") })
+	}).Children(func() {
+		icon("copy", 13, colTextMuted)
+	})
+}
+
+func (a *App) protoBadge(proto string) ui.Element {
+	label := proto
+	bg := colAccentSoft
+	border := s.LightDark(s.RGBA(34, 197, 94, 0.25), s.RGBA(52, 211, 153, 0.3))
+	fg := colAccentHover
+	if proto == "ssh" {
+		label = "Linux"
+	} else if proto == "rdp" {
+		label = "Windows"
+		bg = colInfoSoft
+		border = colInfoBorder
+		fg = colInfoText
+	}
+	return ui.Box().Style(s.Of(s.MinWidth(48), s.Padding(3, 8), s.Radius(999), s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+		ui.Text(label).Style(s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fg)))
+	})
+}
+
+func (a *App) currentGroupName() string {
+	gid := a.GroupFilter.Get()
+	if gid == 0 {
+		return "全部服务器"
+	}
+	for _, g := range a.Groups.Get() {
+		if g.ID == gid {
+			return g.Name
+		}
+	}
+	return "全部服务器"
+}
+
+func (a *App) serverPanelSubtitle() string {
+	kw := strings.TrimSpace(a.Keyword.Get())
+	if kw != "" {
+		return "搜索「" + kw + "」· 共 " + strconv.Itoa(len(a.filteredServersForBind())) + " 条"
+	}
+	if a.GroupFilter.Get() > 0 {
+		return "当前分组下的服务器"
+	}
+	return "全部服务器，点击左侧分组可筛选"
+}
+
+func (a *App) serverTypeCounts() (total, sshN, rdpN int) {
+	for _, v := range a.baseServers() {
+		total++
+		if v.Type == "rdp" {
+			rdpN++
+		} else {
+			sshN++
+		}
+	}
+	return
+}
+
+func (a *App) emptyHint() string {
+	if kw := strings.TrimSpace(a.Keyword.Get()); kw != "" {
+		return "未找到与「" + kw + "」匹配的服务器"
+	}
+	if typ := a.TypeFilter.Get(); typ != "all" {
+		return "当前范围内暂无 " + strings.ToUpper(typ) + " 服务器"
+	}
+	if a.GroupFilter.Get() > 0 {
+		return "当前分组暂无服务器"
+	}
+	return "还没有服务器，添加一台开始使用吧"
+}
+
+func (a *App) baseServers() []ServerItem {
+	gid := a.GroupFilter.Get()
+	tree := buildGroupTree(a.Groups.Get(), nil, false)
+	allowed := map[int64]bool{}
+	var walk func(*groupNode, bool)
+	walk = func(n *groupNode, include bool) {
+		include = include || n.ID == gid
+		if include {
+			allowed[n.ID] = true
+		}
+		for _, child := range n.Children {
+			walk(child, include)
+		}
+	}
+	walk(tree[0], false)
+	kw := strings.ToLower(strings.TrimSpace(a.Keyword.Get()))
+	var rows []ServerItem
+	for _, v := range a.Servers.Get() {
+		if gid > 0 && !allowed[v.GroupID] {
+			continue
+		}
+		if kw != "" && !strings.Contains(strings.ToLower(v.Name+"\x00"+v.Host+"\x00"+v.GroupName+"\x00"+strconv.Itoa(v.Port)), kw) {
+			continue
+		}
+		rows = append(rows, v)
+	}
+	by := a.ServerSort.Get()
+	if by.Column == "" {
+		return sortServersByGroupTree(rows, tree)
+	}
+	zh := collate.New(language.Chinese)
+	sort.SliceStable(rows, func(i, j int) bool {
+		if by.Descending {
+			i, j = j, i
+		}
+		if by.Column == "地址" {
+			return zh.CompareString(rows[i].Host, rows[j].Host) < 0
+		}
+		return zh.CompareString(rows[i].Name, rows[j].Name) < 0
+	})
+	return rows
+}
+func (a *App) filteredServersForBind() []ServerItem {
+	rows := a.baseServers()
+	typ := a.TypeFilter.Get()
+	if typ == "all" {
+		return rows
+	}
+	out := rows[:0]
+	for _, v := range rows {
+		if v.Type == typ {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+func (a *App) filteredServers() []ServerItem { return a.filteredServersForBind() }
+
+func (a *App) selectedServer(id int64) ServerItem {
+	for _, srv := range a.Servers.Peek() {
+		if srv.ID == id {
+			return srv
+		}
+	}
+	return ServerItem{}
+}
+
+func (a *App) deleteGroup(id int64) {
+	if id <= 0 {
+		return
+	}
+	ask := ui.NewSignal(true)
+	confirmDialog(ask, "删除分组", "确定删除该分组吗？分组下的服务器不会被删除。", "删除", func() {
+		go func() {
+			err := a.Client.Delete(withQuery("/api/groups", map[string]string{"id": strconv.FormatInt(id, 10)}), nil)
+			a.postError(err)
+			if err == nil {
+				a.refreshGroups()
+				a.refreshServers()
+				a.autoGitPush()
+				a.schedule(func() { a.GroupFilter.Set(0) })
+			}
+		}()
+	})
+}
+
+func (a *App) connectServer(srv ServerItem, connType string) {
+	if srv.ID == 0 {
+		toast("请先选择服务器")
+		return
+	}
+	go func() {
+		err := a.Client.Post(withQuery("/api/connect", map[string]string{
+			"id": strconv.FormatInt(srv.ID, 10), "type": connType,
+		}), nil, nil)
+		a.postError(err)
+	}()
+}
+
+func (a *App) cloneServer(id int64) {
+	if id == 0 {
+		toast("请先选择服务器")
+		return
+	}
+	go func() {
+		err := a.Client.Post(withQuery("/api/servers", map[string]string{
+			"action": "clone", "id": strconv.FormatInt(id, 10),
+		}), nil, nil)
+		if err != nil {
+			a.postError(err)
+			return
+		}
+		a.refreshServers()
+		a.autoGitPush()
+	}()
+}
+
+func (a *App) deleteServer(id int64) {
+	if id == 0 {
+		toast("请先选择服务器")
+		return
+	}
+	srv := a.selectedServer(id)
+	ask := ui.NewSignal(true)
+	confirmDialog(ask, "删除服务器", "确定删除服务器「"+srv.Name+"」吗？此操作不可撤销。", "删除", func() {
+		go func() {
+			err := a.Client.Delete(withQuery("/api/servers", map[string]string{
+				"id": strconv.FormatInt(id, 10),
+			}), nil)
+			if err != nil {
+				a.postError(err)
+				return
+			}
+			a.refreshServers()
+			a.autoGitPush()
+		}()
+	})
+}
+
+func (a *App) openServerDialog(id int64) {
+	if a.serverModel != nil {
+		if err := a.serverModel.fill(a, id, nil); err != nil {
+			toastError(err)
+			return
+		}
+	}
+	a.ServerEditing.Set(id)
+	a.ServerDialog.Set(true)
+}
+
+func (a *App) openGroupDialog(id int64) {
+	if a.groupModel != nil {
+		a.groupModel.fill(a, id)
+	}
+	a.GroupEditing.Set(id)
+	a.GroupDialog.Set(true)
+}
+
+// serverFormModel 服务器表单的响应式模型（打开对话框前填充，视图只读取）。
+type serverFormModel struct {
+	name        *ui.Signal[string]
+	host        *ui.Signal[string]
+	port        *ui.Signal[string]
+	username    *ui.Signal[string]
+	password    *ui.Signal[string]
+	privateKey  *ui.Signal[string]
+	authMethod  *ui.Signal[string]
+	serverType  *ui.Signal[string]
+	groupID     *ui.Signal[string]
+	localKeys   *ui.Signal[[]localSSHKey]
+	selectedKey *ui.Signal[string]
+	editing     *ui.Signal[bool]
+	editingID   *ui.Signal[int64]
+}
+
+func newServerFormModel() *serverFormModel {
+	return &serverFormModel{
+		name:        ui.NewSignal(""),
+		host:        ui.NewSignal(""),
+		port:        ui.NewSignal("22"),
+		username:    ui.NewSignal(""),
+		password:    ui.NewSignal(""),
+		privateKey:  ui.NewSignal(""),
+		authMethod:  ui.NewSignal("password"),
+		serverType:  ui.NewSignal("ssh"),
+		groupID:     ui.NewSignal("0"),
+		localKeys:   ui.NewSignalFunc([]localSSHKey{}, nil),
+		selectedKey: ui.NewSignal(""),
+		editing:     ui.NewSignal(false),
+		editingID:   ui.NewSignal(int64(0)),
+	}
+}
+
+func (m *serverFormModel) fill(a *App, id int64, detail *ServerDetail) error {
+	d := ServerDetail{GroupID: a.GroupFilter.Peek(), Port: 22, Type: "ssh", AuthMethod: "password"}
+	if detail != nil {
+		d = *detail
+	} else if id > 0 {
+		if err := a.Client.Get(withQuery("/api/servers/detail", map[string]string{
+			"id": strconv.FormatInt(id, 10),
+		}), &d); err != nil {
+			return err
+		}
+	}
+	if d.Port <= 0 {
+		d.Port = 22
+	}
+	m.editingID.Set(id)
+	m.editing.Set(id > 0)
+	m.name.Set(d.Name)
+	m.host.Set(d.Host)
+	m.port.Set(strconv.Itoa(d.Port))
+	m.username.Set(d.Username)
+	m.password.Set(d.Password)
+	m.privateKey.Set(d.PrivateKey)
+	if d.AuthMethod == "" {
+		d.AuthMethod = "password"
+	}
+	m.authMethod.Set(d.AuthMethod)
+	if d.Type == "" {
+		d.Type = "ssh"
+	}
+	m.serverType.Set(d.Type)
+	m.groupID.Set(strconv.FormatInt(d.GroupID, 10))
+	m.localKeys.Set([]localSSHKey{})
+	m.selectedKey.Set("")
+	return nil
+}
+
+type localSSHKey struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// radioRow 参考 el-radio 单选。
+func radioRow(sel *ui.Signal[string], val, label string, onPick func()) ui.Element {
+	isActive := func() bool { return sel.Get() == val }
+	return ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer))).OnClick(func() {
+		sel.Set(val)
+		if onPick != nil {
+			onPick()
+		}
+	}).Children(func() {
+		ui.Box().Style(s.Of(s.Width(16), s.Height(16), s.Radius(999), s.BorderWidth(1),
+			s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+				if isActive() {
+					return s.Of(s.Background(colAccent), s.BorderColor(colAccent))
+				}
+				return s.Of(s.Background(colSurface), s.BorderColor(colBorder))
+			}))).Children(func() {
+			ui.Show(isActive, func() {
+				ui.Box().Style(s.Of(s.Width(6), s.Height(6), s.Radius(999), s.Background(colAccentWhite)))
+			})
+		})
+		ui.Text(label).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
+	})
+}
+
+// groupSelectField 与侧栏使用同一分组顺序，支持选择子分组。
+func groupSelectField(a *App, groupID *ui.Signal[string]) {
+	var opts, labels []string
+	var visit func(*groupNode, int)
+	visit = func(n *groupNode, depth int) {
+		opts = append(opts, strconv.FormatInt(n.ID, 10))
+		labels = append(labels, strings.Repeat("　", depth)+n.Name)
+		for _, child := range n.Children {
+			visit(child, depth+1)
+		}
+	}
+	visit(buildGroupTree(a.Groups.Peek(), nil, false)[0], 0)
+	dlgSelect(groupID, opts, labels, 260)
+}
+
+// serverForm 复刻 ServerFormDialog：80% 宽、label-width 96、连接类型/验证方式单选、名称+所属分组、IP+端口、用户名+密码/密钥。
+func serverForm(a *App, m *serverFormModel) {
+	ui.Dialog(a.ServerDialog, func(panel ui.Element) {
+		isEditing := m.editing.Peek()
+		title := "添加服务器"
+		if isEditing {
+			title = "编辑服务器"
+		}
+		panel.Style(s.Of(s.Width(s.Percent(80)), s.MaxWidth(960), s.Padding(0), s.Gap(0), s.Radius(12),
+			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
+			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			ui.Text(title).Style(titleSt)
+		})
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Overflow(s.Scroll))).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
+				formRowWidth("连接类型", 96, func() {
+					ui.Row().Style(s.Of(s.Gap(16), s.Align(s.Center))).Children(func() {
+						radioRow(m.serverType, "ssh", "SSH", func() {
+							m.authMethod.Set("password")
+							m.port.Set("22")
+						})
+						radioRow(m.serverType, "rdp", "RDP", func() {
+							m.authMethod.Set("password")
+							m.port.Set("3389")
+						})
+					})
+				})
+				ui.Show(func() bool { return m.serverType.Get() == "ssh" }, func() {
+					formRowWidth("验证方式", 96, func() {
+						ui.Row().Style(s.Of(s.Gap(16), s.Align(s.Center))).Children(func() {
+							radioRow(m.authMethod, "password", "密码", nil)
+							radioRow(m.authMethod, "key", "密钥", nil)
+						})
+					})
+				})
+			})
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
+				formRowWidth("服务器名称", 96, func() {
+					ui.TextInput(m.name).Placeholder("请输入服务器名称").Style(inputSt)
+				})
+				formRowWidth("所属分组", 96, func() {
+					groupSelectField(a, m.groupID)
+				})
+			})
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
+				formRowWidth("IP地址", 96, func() {
+					ui.TextInput(m.host).Placeholder("请输入IP地址").Style(inputSt)
+				})
+				formRowWidth("端口", 96, func() {
+					ui.TextInput(m.port).Placeholder("22").Style(inputSt)
+				})
+			})
+			ui.Show(func() bool { return !(m.serverType.Get() == "ssh" && m.authMethod.Get() == "key") }, func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
+					formRowWidth("用户名", 96, func() {
+						ui.TextInput(m.username).Placeholder("请输入用户名").Style(inputSt)
+					})
+					ui.Show(func() bool { return m.serverType.Get() == "rdp" || m.authMethod.Get() == "password" }, func() {
+						formRowWidth("密码", 96, func() {
+							ph := "请输入密码"
+							if isEditing {
+								ph = "留空则保持原密码"
+							}
+							ui.TextInput(m.password).Placeholder(ph).Password(true).Style(inputSt)
+						})
+					})
+				})
+			})
+			ui.Show(func() bool { return m.serverType.Get() == "ssh" && m.authMethod.Get() == "key" }, func() {
+				formRowWidth("用户名", 96, func() {
+					ui.TextInput(m.username).Placeholder("请输入用户名").Style(inputSt)
+				})
+				formRowWidth("登录秘钥", 96, func() {
+					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
+						ui.TextArea(m.privateKey).Placeholder("请粘贴私钥内容，或点击下方加载本地私钥").
+							Style(s.Of(s.Width(s.Fill), s.MinHeight(96)))
+						ui.Row().Style(s.Of(s.Gap(10), s.Align(s.Center), s.Wrap(true))).Children(func() {
+							dlgDefaultButton("加载本地秘钥", func() {
+								go func() {
+									var resp struct {
+										Success bool          `json:"success"`
+										Error   string        `json:"error"`
+										Keys    []localSSHKey `json:"keys"`
+									}
+									err := a.Client.Get("/api/servers/local-ssh-keys", &resp)
+									if err != nil {
+										a.postError(err)
+										return
+									}
+									if !resp.Success {
+										a.schedule(func() { toast(resp.Error) })
+										return
+									}
+									if len(resp.Keys) == 0 {
+										a.schedule(func() { toast("~/.ssh 目录中未找到私钥") })
+										return
+									}
+									a.schedule(func() {
+										m.localKeys.Set(resp.Keys)
+										m.selectedKey.Set(resp.Keys[0].Path)
+										m.privateKey.Set(resp.Keys[0].Content)
+										toast("已加载 ~/.ssh/" + resp.Keys[0].Name)
+									})
+								}()
+							})
+							ui.Box().Style(s.Of(s.Height(32), s.Padding(0, 14), s.Radius(7), s.BorderWidth(1),
+								s.BorderStyle(s.Dashed), s.BorderColor(colBorder), s.Align(s.Center), s.Justify(s.Center),
+								s.Cursor(s.CursorPointer))).OnClick(func() {
+								go func() {
+									paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择私钥文件"})
+									if err != nil || len(paths) == 0 {
+										return
+									}
+									raw, rerr := os.ReadFile(paths[0])
+									if rerr != nil {
+										a.postError(rerr)
+										return
+									}
+									a.schedule(func() {
+										m.privateKey.Set(string(raw))
+										toast("私钥已加载")
+									})
+								}()
+							}).Children(func() {
+								ui.Text("点击上传私钥文件").Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
+							})
+						})
+						ui.Show(func() bool { return len(m.localKeys.Get()) > 1 }, func() {
+							ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(10), s.Radius(8),
+								s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colSidebar))).Children(func() {
+								ui.Row().Style(s.Of(s.Width(s.Fill), s.Justify(s.SpaceBetween))).Children(func() {
+									ui.Text("~/.ssh 私钥").Style(s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colText)))
+									ui.Textf("共 %d 个", ui.NewMemoFunc(func() int { return len(m.localKeys.Get()) }, nil)).Style(subtleSt)
+								})
+								ui.For(m.localKeys, func(k localSSHKey) string { return k.Path }, func(k localSSHKey) {
+									ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(6), s.Gap(8),
+										s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+											if m.selectedKey.Get() == k.Path {
+												return s.Of(s.Background(colAccentSoft), s.BorderWidth(1), s.BorderColor(colAccent))
+											}
+											return s.Of(s.BorderWidth(1), s.BorderColor(colBorder))
+										}))).OnClick(func() {
+										m.selectedKey.Set(k.Path)
+										m.privateKey.Set(k.Content)
+									}).Children(func() {
+										icon("key", 14, colTextMuted)
+										ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(func() {
+											ui.Text(k.Name).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
+											ui.Text("~/.ssh/" + k.Name).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
+										})
+										ui.Show(func() bool { return m.selectedKey.Get() == k.Path }, func() {
+											dlgTag("当前", colAccentHover, colAccentSoft)
+										})
+									})
+								})
+							})
+						})
+					})
+				})
+			})
+		})
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
+			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+			dlgDefaultButton("取消", func() { a.ServerDialog.Set(false) })
+			dlgPrimaryButton("确定", func() {
+				nm := strings.TrimSpace(m.name.Peek())
+				hp := strings.TrimSpace(m.host.Peek())
+				if nm == "" {
+					toast("请输入服务器名称")
+					return
+				}
+				if hp == "" {
+					toast("请输入IP地址")
+					return
+				}
+				if m.serverType.Peek() == "ssh" && m.authMethod.Peek() == "key" && m.editingID.Peek() == 0 && strings.TrimSpace(m.privateKey.Peek()) == "" {
+					toast("请填写私钥")
+					return
+				}
+				p, _ := strconv.Atoi(m.port.Peek())
+				if p < 1 || p > 65535 {
+					toast("端口应在 1 到 65535 之间")
+					return
+				}
+				if strings.TrimSpace(m.username.Peek()) == "" {
+					toast("请输入用户名")
+					return
+				}
+				gid, _ := strconv.ParseInt(m.groupID.Peek(), 10, 64)
+				payload := map[string]any{
+					"name": nm, "host": hp, "port": p,
+					"username": m.username.Peek(), "password": m.password.Peek(),
+					"private_key": m.privateKey.Peek(), "auth_method": m.authMethod.Peek(),
+					"type": m.serverType.Peek(), "group_id": gid,
+				}
+				method, path := "POST", "/api/servers"
+				msg := "服务器添加成功"
+				if m.editingID.Peek() > 0 {
+					method, path, payload["id"] = "PUT", "/api/servers", m.editingID.Peek()
+					msg = "服务器更新成功"
+				}
+				go func() {
+					err := a.Client.Call(method, path, payload, nil)
+					a.postError(err)
+					if err == nil {
+						a.refreshServers()
+						a.autoGitPush()
+						a.schedule(func() {
+							a.ServerDialog.Set(false)
+							toast(msg)
+						})
+					}
+				}()
+			})
+		})
+	})
+}
+
+// groupFormModel 分组表单模型。
+type groupFormModel struct {
+	name     *ui.Signal[string]
+	parentID *ui.Signal[string]
+	editing  *ui.Signal[int64]
+}
+
+func newGroupFormModel() *groupFormModel {
+	return &groupFormModel{
+		name:     ui.NewSignal(""),
+		parentID: ui.NewSignal("0"),
+		editing:  ui.NewSignal(int64(0)),
+	}
+}
+
+func (m *groupFormModel) fill(a *App, id int64) {
+	m.editing.Set(id)
+	nameVal, parent := "", int64(0)
+	for _, g := range a.Groups.Peek() {
+		if g.ID == id {
+			nameVal, parent = g.Name, g.ParentID
+			break
+		}
+	}
+	m.name.Set(nameVal)
+	m.parentID.Set(strconv.FormatInt(parent, 10))
+}
+
+func groupForm(a *App, m *groupFormModel) {
+	ui.Dialog(a.GroupDialog, func(panel ui.Element) {
+		id := m.editing.Peek()
+		title := "添加分组"
+		if id > 0 {
+			title = "编辑分组"
+		}
+		panel.Style(s.Of(s.Width(420), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
+			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
+			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			ui.Text(title).Style(titleSt)
+		})
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(16))).Children(func() {
+			formRowWidth("分组名称", 80, func() {
+				ui.TextInput(m.name).Placeholder("请输入分组名称").Style(inputSt)
+			})
+			formRowWidth("父分组", 80, func() {
+				opts := []string{"0"}
+				labels := []string{"无（顶级分组）"}
+				for _, g := range a.Groups.Peek() {
+					if g.ID == id || g.ParentID > 0 {
+						continue
+					}
+					opts = append(opts, strconv.FormatInt(g.ID, 10))
+					labels = append(labels, g.Name)
+				}
+				dlgSelect(m.parentID, opts, labels, 260)
+			})
+		})
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
+			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+			dlgDefaultButton("取消", func() { a.GroupDialog.Set(false) })
+			dlgPrimaryButton("确定", func() {
+				nm := strings.TrimSpace(m.name.Peek())
+				if nm == "" {
+					toast("请输入分组名称")
+					return
+				}
+				p, _ := strconv.ParseInt(m.parentID.Peek(), 10, 64)
+				payload := map[string]any{"name": nm, "parent_id": p}
+				method, path := "POST", "/api/groups"
+				if m.editing.Peek() > 0 {
+					method, path, payload["id"] = "PUT", "/api/groups", m.editing.Peek()
+				}
+				go func() {
+					err := a.Client.Call(method, path, payload, nil)
+					a.postError(err)
+					if err != nil {
+						return
+					}
+					a.refreshGroups()
+					a.refreshServers()
+					a.autoGitPush()
+					a.schedule(func() {
+						a.GroupDialog.Set(false)
+						toast("保存成功")
+					})
+				}()
+			})
+		})
+	})
+}

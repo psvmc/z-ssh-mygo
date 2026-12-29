@@ -1,0 +1,5 @@
+.gocache/
+dist/
+_tmp/
+*.exe
+*.syso

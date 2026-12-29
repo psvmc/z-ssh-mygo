@@ -1,0 +1,187 @@
+package appui
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+	"z-ssh-mygo/backend/internal/server"
+)
+
+// 本机测试只回显固定文本，SFTP 使用内存目录，不执行任何命令。
+func serveTestSSH(conn net.Conn, config *ssh.ServerConfig) {
+	defer conn.Close()
+	c, channels, reqs, err := ssh.NewServerConn(conn, config)
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	go ssh.DiscardRequests(reqs)
+	for incoming := range channels {
+		ch, rs, err := incoming.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer ch.Close()
+			for r := range rs {
+				switch r.Type {
+				case "subsystem":
+					r.Reply(true, nil)
+					s := sftp.NewRequestServer(ch, sftp.InMemHandler())
+					defer s.Close()
+					_ = s.Serve()
+					return
+				case "exec":
+					var payload struct{ Command string }
+					_ = ssh.Unmarshal(r.Payload, &payload)
+					var out string
+					switch {
+					case strings.Contains(payload.Command, "docker ps -a --format"):
+						out = "4123456789ab\tdemo-api\talpine:3.20\tUp 3 hours\t0.0.0.0:80->80/tcp\t2026-01-01 08:00:00 +0000 UTC\n5123456789ab\tdemo-db\tpostgres:18\tExited (0)\t\t2026-01-01 09:00:00 +0000 UTC\n"
+					case strings.Contains(payload.Command, "docker images --format"):
+						out = "1123456789ab\talpine\t3.20\t8MB\t2026-01-01 08:00:00 +0000 UTC\n2123456789ab\tredis\t7.4\t110MB\t2026-02-01 08:00:00 +0000 UTC\n"
+					case strings.Contains(payload.Command, "docker version"), strings.Contains(payload.Command, "docker service"), strings.Contains(payload.Command, "docker stats"), strings.Contains(payload.Command, "docker inspect"):
+					default:
+						r.Reply(false, nil)
+						return
+					}
+					r.Reply(true, nil)
+					io.WriteString(ch, out)
+					ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{0}))
+					return
+				case "shell":
+					r.Reply(true, nil)
+					go io.Copy(io.Discard, ch)
+					io.WriteString(ch, "stdout\r\n")
+					io.WriteString(ch.Stderr(), "stderr\r\n")
+				case "pty-req", "window-change":
+					r.Reply(true, nil)
+				default:
+					r.Reply(false, nil)
+					return
+				}
+			}
+		}()
+	}
+}
+
+func TestLocalSSHReconnect(t *testing.T) {
+	a := newTestApp(t)
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(signer)
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	done := make(chan struct{}, 2)
+	go func() {
+		for i := 0; i < 2; i++ {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { serveTestSSH(conn, config); done <- struct{}{} }()
+		}
+	}()
+	id, err := server.Create("demo", "127.0.0.1", ln.Addr().(*net.TCPAddr).Port, "user", "sample", "", "password", "ssh", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerOpen := ui.NewSignal(false)
+	show := ui.NewTester(func() {
+		a.post = ui.Current().Post
+		a.tabBar()
+		ui.Dialog(dockerOpen, func(panel ui.Element) { dockerManageDialog(a, a.TerminalTabs.Peek()[0], panel) })
+	}, 1280, 720)
+	show.Frame()
+	a.openTerminalTab(id, "demo")
+	tab := a.TerminalTabs.Peek()[0]
+	defer a.closeTerminalTab(tab.ID)
+	waitReady := func() {
+		t.Helper()
+		var out strings.Builder
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); {
+			show.Frame()
+			out.Reset()
+			for _, line := range tab.Screen.lines {
+				for _, cell := range line {
+					if cell.r > 0 {
+						out.WriteRune(cell.r)
+					}
+				}
+			}
+			if tab.Status.Peek() == "connected" && tab.listedDir != "" && strings.Contains(out.String(), "stdout") && strings.Contains(out.String(), "stderr") {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("status=%s dir=%q output=%q view=%v", tab.Status.Peek(), tab.listedDir, out.String(), show.Texts())
+	}
+	waitReady()
+	dockerOpen.Set(true)
+	show.Frame()
+	if err := show.Click("服务管理"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+		show.Frame()
+		if show.HasExactText("demo-api") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, label := range []string{"demo-api", "demo-db", "重启", "停止", "启动", "删除", "内存"} {
+		if !show.HasExactText(label) {
+			t.Fatal(label, show.Texts())
+		}
+	}
+	if err := show.Click("镜像管理"); err != nil {
+		t.Fatal(err)
+	}
+	show.Frame()
+	for _, label := range []string{"alpine:3.20", "redis:7.4", "使用中", "删除"} {
+		if !show.HasExactText(label) {
+			t.Fatal(label, show.Texts())
+		}
+	}
+	if err := show.Click("镜像拉取"); err != nil {
+		t.Fatal(err)
+	}
+	show.Frame()
+	if !show.HasExactText("本地已有") {
+		t.Fatal(show.Texts())
+	}
+	dockerOpen.Set(false)
+	show.Frame()
+	old := tab.SessionID
+	a.reconnectTerminal(tab)
+	waitReady()
+	if tab.SessionID == old {
+		t.Fatal("session not replaced")
+	}
+	a.closeTerminalTab(tab.ID)
+	for i := 0; i < 2; i++ {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("connection not closed")
+		}
+	}
+}
