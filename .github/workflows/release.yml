@@ -4,6 +4,19 @@ on:
   push:
     tags: ['v*.*.*']
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
 permissions:
   contents: read
 
@@ -33,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -40,7 +54,7 @@ jobs:
       - name: Check release version
         run: |
           version=$(jq -r .version mygo.json)
-          test "$GITHUB_REF_NAME" = "v$version"
+          test "$RELEASE_TAG" = "v$version"
           grep -F "const Version = \"$version\"" backend/internal/version/version.go
       - name: Test and vet
         if: runner.os == 'Windows'
@@ -58,7 +72,7 @@ jobs:
           mkdir release
           file=$(find dist -type f -name "$PATTERN" -print)
           test -s "$file"
-          cp "$file" "release/ZLink-$GITHUB_REF_NAME-$ASSET"
+          cp "$file" "release/ZLink-$RELEASE_TAG-$ASSET"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -82,5 +96,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum ZLink-* > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "ZLink $GITHUB_REF_NAME" --generate-notes ZLink-* SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "ZLink $RELEASE_TAG" --generate-notes ZLink-* SHA256SUMS.txt
