@@ -14,10 +14,14 @@ import (
 	"z-ssh-mygo/backend/internal/quickcmd"
 	"z-ssh-mygo/backend/internal/settings"
 	"z-ssh-mygo/backend/internal/terminal"
+	"z-ssh-mygo/backend/internal/update"
 	"z-ssh-mygo/backend/internal/version"
 )
 
 func main() {
+	if update.MaybeRunHelper() {
+		return
+	}
 	if err := database.Init(); err != nil {
 		log.Fatalf("数据库初始化失败: %v", err)
 	}

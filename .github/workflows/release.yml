@@ -28,9 +28,8 @@ jobs:
         include:
           - os: windows-latest
             target: windows/amd64
-            asset: windows-amd64.exe
-            pattern: '*.exe'
-            setup_asset: windows-amd64-setup.exe
+            asset: windows-amd64-setup.exe
+            pattern: '*-setup-*.exe'
           - os: ubuntu-latest
             target: linux/amd64
             asset: linux-amd64.tar.gz
@@ -67,24 +66,18 @@ jobs:
           TARGET: ${{ matrix.target }}
           PATTERN: ${{ matrix.pattern }}
           ASSET: ${{ matrix.asset }}
-          SETUP_ASSET: ${{ matrix.setup_asset }}
         run: |
           go install "github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
-          if [ -n "$SETUP_ASSET" ]; then
+          if [[ "$TARGET" == windows/* ]]; then
             mygo build -platform "$TARGET"
           else
             mygo build -platform "$TARGET" -skip-installer
           fi
           mkdir release
           find dist -type f -name "$PATTERN" -print0 | while IFS= read -r -d '' file; do
-            if [ -n "$SETUP_ASSET" ] && [[ "$file" == *-setup-*.exe ]]; then
-              cp "$file" "release/ZLink-$RELEASE_TAG-$SETUP_ASSET"
-            else
-              cp "$file" "release/ZLink-$RELEASE_TAG-$ASSET"
-            fi
+            cp "$file" "release/ZLink-$RELEASE_TAG-$ASSET"
           done
           test -s "release/ZLink-$RELEASE_TAG-$ASSET"
-          if [ -n "$SETUP_ASSET" ]; then test -s "release/ZLink-$RELEASE_TAG-$SETUP_ASSET"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -98,6 +91,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: release
@@ -109,9 +107,25 @@ jobs:
         run: |
           sha256sum ZLink-* > SHA256SUMS.txt
           assets=(ZLink-* SHA256SUMS.txt)
+          # 用提交记录生成中文更新日志；只写正文，不向上一次发布写入。
+          notes_file="release-notes.md"
+          {
+            echo "## 本次更新"
+            echo
+            prev=$(git describe --tags --abbrev=0 "$RELEASE_TAG^" 2>/dev/null || true)
+            if [ -n "$prev" ]; then
+              git log --no-merges --pretty=format:"- %s" "$prev..$RELEASE_TAG" 2>/dev/null || true
+              echo
+              echo
+              echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$RELEASE_TAG"
+            else
+              echo "- 发布 ZLink $RELEASE_TAG"
+            fi
+          } > "$notes_file"
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes_file"
           else
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --title "ZLink $RELEASE_TAG" --generate-notes "${assets[@]}"
+              --title "ZLink $RELEASE_TAG" --notes-file "$notes_file" "${assets[@]}"
           fi

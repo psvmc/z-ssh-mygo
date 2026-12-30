@@ -1,8 +1,13 @@
 package appui
 
 import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
 	"z-ssh-mygo/backend/internal/models"
 )
 
@@ -14,6 +19,7 @@ func registerSettingsDialogs(a *App) {
 	syncSettingsDialog(a, a.syncModel)
 	aboutDialog(a)
 	updateConfirmDialog(a)
+	updateProgressDialog(a)
 }
 
 // formRow 参考 el-form-item：左侧标签 + 右侧内容。
@@ -224,7 +230,7 @@ func preferencesDialog(a *App, m *prefsModel) {
 					})
 				})
 				// 软件更新
-				prefsCard("软件更新", "启动后自动检查新版本，点击「立即更新」前往 GitHub 发布页下载安装包。", func() {
+				prefsCard("软件更新", "启动后会自动检查 GitHub Release；生产构建支持一键下载替换并重启。", func() {
 					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.Justify(s.SpaceBetween))).Children(func() {
 						ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.MinWidth(0))).Children(func() {
 							icon("info", 15, colInfoText)
@@ -414,13 +420,21 @@ type updateModel struct {
 	result   *ui.Signal[updateResult]
 	checking *ui.Signal[bool]
 	errored  *ui.Signal[string]
+
+	// 更新进度弹窗状态：progress 由后端 /api/update/progress 轮询刷新，
+	// updateOpen 控制进度弹窗显示，updateBusy 在下载安装期间阻止关闭。
+	progress   *ui.Signal[models.UpdateDownloadProgress]
+	updateOpen *ui.Signal[bool]
+	updateBusy bool
 }
 
 func newUpdateModel() *updateModel {
 	return &updateModel{
-		result:   ui.NewSignal(updateResult{}),
-		checking: ui.NewSignal(false),
-		errored:  ui.NewSignal(""),
+		result:     ui.NewSignal(updateResult{}),
+		checking:   ui.NewSignal(false),
+		errored:    ui.NewSignal(""),
+		progress:   ui.NewSignal(models.UpdateDownloadProgress{}),
+		updateOpen: ui.NewSignal(false),
 	}
 }
 
@@ -433,7 +447,7 @@ func updateConfirmDialog(a *App) {
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
-			ui.Text("检查更新").Style(titleSt)
+			ui.Text("发现新版本").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Overflow(s.Scroll))).Children(func() {
 			ui.Dynamic(func() {
@@ -495,13 +509,8 @@ func updateConfirmDialog(a *App) {
 							if !m.result.Peek().Available {
 								return
 							}
-							go func() {
-								if err := a.Client.Post("/api/update/apply", nil, nil); err != nil {
-									a.postError(err)
-									return
-								}
-								a.schedule(func() { a.UpdateDialog.Set(false) })
-							}()
+							a.UpdateDialog.Set(false)
+							a.startUpdate()
 						})
 					})
 				})
@@ -535,5 +544,203 @@ func (a *App) loadUpdateInfo() {
 			}
 			m.result.Set(resp.Data)
 		})
+	}()
+}
+
+// updateStageText 更新阶段文案。
+func updateStageText(stage string) string {
+	switch stage {
+	case "downloading":
+		return "正在下载更新包…"
+	case "verifying":
+		return "正在校验安装包…"
+	case "launching":
+		return "正在安装并准备重启…"
+	default:
+		return "准备下载…"
+	}
+}
+
+// updatePercent 计算下载百分比；校验与安装阶段固定为 100。
+func updatePercent(p models.UpdateDownloadProgress) int {
+	if p.Stage == "verifying" || p.Stage == "launching" {
+		return 100
+	}
+	if p.Total <= 0 {
+		return 0
+	}
+	v := int((float64(p.Written)/float64(p.Total))*100 + 0.5)
+	if v > 100 {
+		v = 100
+	}
+	if v < 0 {
+		v = 0
+	}
+	return v
+}
+
+// updateIndeterminate 下载阶段总大小未知时显示不确定进度动画。
+func updateIndeterminate(p models.UpdateDownloadProgress) bool {
+	return p.Stage == "downloading" && p.Total <= 0
+}
+
+// updateShowDetail 是否显示下载详情行。
+func updateShowDetail(stage string) bool {
+	return stage == "downloading" || stage == "verifying" || stage == "launching"
+}
+
+// formatUpdateBytes 字节数转为易读文本。
+func formatUpdateBytes(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	if n < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	}
+	if n < 1024*1024*1024 {
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	}
+	return fmt.Sprintf("%.2f GB", float64(n)/(1024*1024*1024))
+}
+
+// formatUpdateRate 下载速度文本，速度为 0 时不显示。
+func formatUpdateRate(rate float64) string {
+	if rate <= 0 {
+		return ""
+	}
+	return formatUpdateBytes(int64(rate)) + "/s"
+}
+
+// updateDetailText 更新详情行文案。
+func updateDetailText(p models.UpdateDownloadProgress) string {
+	switch p.Stage {
+	case "launching":
+		return "下载完成，即将替换应用并重启"
+	case "verifying":
+		if p.Total > 0 {
+			return formatUpdateBytes(p.Written) + " / " + formatUpdateBytes(p.Total)
+		}
+		return "校验中…"
+	case "downloading":
+		if p.Total > 0 {
+			return formatUpdateBytes(p.Written) + " / " + formatUpdateBytes(p.Total)
+		}
+		if p.Written > 0 {
+			return "已下载 " + formatUpdateBytes(p.Written)
+		}
+		return "连接服务器…"
+	}
+	return ""
+}
+
+// updateProgressDialog 复刻 UpdateProgressDialog：480px、无关闭按钮、不可关闭。
+func updateProgressDialog(a *App) {
+	m := a.updateModel
+	if m == nil {
+		return
+	}
+	ui.Watch(m.updateOpen.Get, func(open, _ bool) {
+		if !open && m.updateBusy {
+			m.updateOpen.Set(true)
+		}
+	})
+	ui.Dialog(m.updateOpen, func(panel ui.Element) {
+		panel.Style(s.Of(s.Width(480), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
+			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20, 16, 20), s.Align(s.Center),
+			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			ui.Text("正在更新").Style(titleSt)
+		})
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20, 20, 32, 20), s.Gap(0))).Children(func() {
+			ui.Text(func() string {
+				return updateStageText(m.progress.Get().Stage)
+			}).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colText)))
+			ui.Box().Style(s.Width(s.Fill), s.Height(16))
+			ui.ProgressBar(func() float64 {
+				p := m.progress.Get()
+				if updateIndeterminate(p) {
+					return -1
+				}
+				return float64(updatePercent(p)) / 100
+			}).Style(s.Of(s.Width(s.Fill), s.Height(10), s.Radius(5), s.Background(colBorder), s.TextColor(colAccent)))
+			ui.Show(func() bool {
+				return updateShowDetail(m.progress.Get().Stage)
+			}, func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(12))
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12))).Children(func() {
+					ui.Text(func() string {
+						return updateDetailText(m.progress.Get())
+					}).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
+					ui.Text(func() string {
+						p := m.progress.Get()
+						if p.Stage != "downloading" {
+							return ""
+						}
+						return formatUpdateRate(p.Rate)
+					}).Style(s.Of(s.FontSize(13), s.TextColor(colInfoText), s.Shrink(0)))
+				})
+			})
+		})
+	})
+}
+
+// startUpdate 关闭确认弹窗并显示进度弹窗，后台下载安装包；完成后退出应用由更新助手完成安装与重启。
+func (a *App) startUpdate() {
+	m := a.updateModel
+	if m == nil || m.updateBusy {
+		return
+	}
+	m.updateBusy = true
+	m.progress.Set(models.UpdateDownloadProgress{Stage: "preparing"})
+	a.UpdateDialog.Set(false)
+	m.updateOpen.Set(true)
+	go func() {
+		done := make(chan struct{})
+		go func() {
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			poll := func() {
+				var resp struct {
+					Data models.UpdateDownloadProgress `json:"data"`
+				}
+				if err := a.Client.Get("/api/update/progress", &resp); err != nil {
+					return
+				}
+				a.schedule(func() { m.progress.Set(resp.Data) })
+			}
+			poll()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					poll()
+				}
+			}
+		}()
+		err := a.Client.Post("/api/update/apply", nil, nil)
+		close(done)
+		if err != nil {
+			a.schedule(func() {
+				m.updateBusy = false
+				m.updateOpen.Set(false)
+				m.progress.Set(models.UpdateDownloadProgress{})
+				toastError(err)
+			})
+			return
+		}
+		a.schedule(func() {
+			p := m.progress.Peek()
+			p.Active = true
+			p.Stage = "launching"
+			p.Written = p.Total
+			m.progress.Set(p)
+		})
+		time.Sleep(700 * time.Millisecond)
+		a.schedule(func() { mygo.App.Quit() })
+		// 兜底：若主线程迟迟未处理退出，再请求一次；进程未退出则继续等待助手。
+		time.Sleep(3 * time.Second)
+		mygo.App.Quit()
 	}()
 }

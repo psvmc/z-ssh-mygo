@@ -97,6 +97,9 @@ var (
 
 	iconMagicSVG = parseIcon(`<path d="M5 19L15 9M17 7l2-2M9 4l1 3M4 10l3 1M15 14l2 2M19 11l-1 2"/>`)
 
+	/* 工具扳手（Element Plus Tools）与偏好设置图标对应。 */
+	iconToolsSVG = parseIcon(`<path d="M14.7 6.3a4 4 0 0 0 5 5L14 17a3 3 0 0 1-4.2-4.2l5.1-5.1"/><path d="M9.5 13.5L4 19"/>`)
+
 	iconChevronDownSVG  = parseIcon(`<path d="M6 9l6 6 6-6"/>`)
 	iconChevronRightSVG = parseIcon(`<path d="M9 6l6 6-6 6"/>`)
 

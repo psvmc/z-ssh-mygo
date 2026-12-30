@@ -14,6 +14,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// moreMenuIcons 服务器列表「更多」下拉菜单的小图标（模板图标跟随文字颜色）。
+var moreMenuIcons = func() map[*ui.SVG]ui.MenuIcon {
+	icons := make(map[*ui.SVG]ui.MenuIcon)
+	for _, svg := range []*ui.SVG{iconDocumentSVG, iconListSVG, iconMonitorSVG, iconSettingSVG, iconToolsSVG, iconInfoSVG} {
+		if glyph, err := mygo.NewMenuIconSVG(svg, true); err == nil {
+			icons[svg] = glyph
+		}
+	}
+	return icons
+}()
+
 // serverManageView 复刻参考 ServerManagePanel：
 // 左侧可调宽度分组树；右侧上方为搜索与操作区，下方为服务器列表（头部标题+类型筛选+导出+表格）。
 func serverManageView(a *App) ui.Element {
@@ -70,13 +81,13 @@ func serverManageView(a *App) ui.Element {
 					// 更多（下拉：导入/导出、连接日志、状态监控、同步设置、偏好设置、应用简介）
 					ui.Box().Label("更多").Tooltip("更多").Children(func() { icon("more", 16, colText) }).PopoverMenuButton(func(m *ui.Menu) {
 						styleMenu(m)
-						m.Item("导入/导出").OnClick(func() { a.ImportDialog.Set(true) })
-						m.Item("连接日志").OnClick(func() { a.openLogsDialog() })
-						m.Item("状态监控").OnClick(func() { a.openStatusDialog() })
-						m.Item("同步设置").OnClick(func() { a.openSyncDialog() })
-						m.Item("偏好设置").OnClick(func() { a.openPrefsDialog() })
+						m.Item("导入/导出").Icon(moreMenuIcons[iconDocumentSVG]).OnClick(func() { a.ImportDialog.Set(true) })
+						m.Item("连接日志").Icon(moreMenuIcons[iconListSVG]).OnClick(func() { a.openLogsDialog() })
+						m.Item("状态监控").Icon(moreMenuIcons[iconMonitorSVG]).OnClick(func() { a.openStatusDialog() })
+						m.Item("同步设置").Icon(moreMenuIcons[iconSettingSVG]).OnClick(func() { a.openSyncDialog() })
+						m.Item("偏好设置").Icon(moreMenuIcons[iconToolsSVG]).OnClick(func() { a.openPrefsDialog() })
 						m.Separator()
-						m.Item("应用简介").OnClick(func() { a.AboutDialog.Set(true) })
+						m.Item("应用简介").Icon(moreMenuIcons[iconInfoSVG]).OnClick(func() { a.AboutDialog.Set(true) })
 					}).Style(s.Of(buttonStyle(btnDefault, btnRegular), s.Width(34), s.Padding(0)))
 					actionButton("+ 添加服务器", btnPrimary, btnRegular, func() { a.openServerDialog(0) })
 				})

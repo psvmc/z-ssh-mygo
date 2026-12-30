@@ -55,6 +55,49 @@ func TestDropdownMenus(t *testing.T) {
 	}
 }
 
+func TestServerMoreMenuIcons(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			prev := ansiDark
+			defer func() { ansiDark = prev }()
+			a := newTestApp(t)
+			a.initModels()
+			a.Servers.Set([]ServerItem{{ID: 1, Name: "生产服务器", Host: "192.168.0.1", Port: 22, Type: "ssh", GroupID: 1, GroupName: "默认分组"}})
+			a.Groups.Set([]GroupItem{{ID: 1, Name: "默认分组"}})
+			tt := ui.NewTester(func() {
+				a.post = ui.Current().Post
+				applyTheme(ui.Current(), theme)
+				ui.Column().Style(rootCol).Children(func() { serverManageView(a) })
+			}, 1280, 720)
+			defer tt.Close()
+			tt.Frame()
+			if err := tt.Click("更多"); err != nil {
+				t.Fatalf("open more menu: %v %v", err, tt.Texts())
+			}
+			tt.Frame()
+			for _, label := range []string{"导入/导出", "连接日志", "状态监控", "同步设置", "偏好设置", "应用简介"} {
+				if !tt.HasExactText(label) {
+					t.Fatalf("missing menu item %q: %v", label, tt.Texts())
+				}
+			}
+			// 每个菜单项都配置了小图标（模板图标）。
+			for _, svg := range []*ui.SVG{iconDocumentSVG, iconListSVG, iconMonitorSVG, iconSettingSVG, iconToolsSVG, iconInfoSVG} {
+				if moreMenuIcons[svg] == nil {
+					t.Fatalf("menu icon missing for %s", svgName(svg))
+				}
+			}
+			// 点击带图标的菜单项仍能正常打开对应窗口。
+			if err := tt.Click("应用简介"); err != nil {
+				t.Fatalf("click menu item: %v %v", err, tt.Texts())
+			}
+			tt.Frame()
+			if !a.AboutDialog.Peek() {
+				t.Fatal("about dialog not opened")
+			}
+		})
+	}
+}
+
 func TestSelectScrollAndContextMenu(t *testing.T) {
 	options := make([]string, 40)
 	for i := range options {
