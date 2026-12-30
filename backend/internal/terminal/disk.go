@@ -139,12 +139,12 @@ func diskInfoFromLsblk(node lsblkNode, parent string, mountMap map[string]mountE
 		info.IsLVM = true
 		info.VGName = lv.vgName
 		info.LVName = lv.lvName
-	} else if info.IsLVM && strings.HasPrefix(path, "/dev/mapper/") {
-		base := strings.TrimPrefix(path, "/dev/mapper/")
-		if idx := strings.LastIndex(base, "-"); idx > 0 {
-			info.VGName = base[:idx]
-			info.LVName = base[idx+1:]
+	} else if info.IsLVM {
+		mapperPath := path
+		if !strings.HasPrefix(path, "/dev/mapper/") && info.Type == "lvm" {
+			mapperPath = "/dev/mapper/" + node.Name
 		}
+		info.VGName, info.LVName = parseDeviceMapperName(mapperPath)
 	}
 
 	info.MountFrom = resolveMountFrom(info, path, info.MountPoint, fstabMap)

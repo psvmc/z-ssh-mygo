@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -22,6 +23,10 @@ type DiskPartitionNode struct {
 	FSType     string              `json:"fs_type,omitempty"`
 	MountPoint string              `json:"mount_point,omitempty"`
 	Mounted    bool                `json:"mounted,omitempty"`
+	MountOpts  string              `json:"mount_opts,omitempty"`
+	MountFrom  string              `json:"mount_from,omitempty"`
+	PVCount    int                 `json:"pv_count,omitempty"`
+	LVCount    int                 `json:"lv_count,omitempty"`
 	Parent     string              `json:"parent,omitempty"`
 	PartNumber string              `json:"part_number,omitempty"`
 	VGName     string              `json:"vg_name,omitempty"`
@@ -49,17 +54,17 @@ type lvInfo struct {
 }
 
 type lvmHierarchy struct {
-	pvs    map[string]pvInfo
-	vgs    map[string]vgInfo
-	lvs    map[string]lvInfo
+	pvs     map[string]pvInfo
+	vgs     map[string]vgInfo
+	lvs     map[string]lvInfo
 	lvsByVG map[string][]lvInfo
 }
 
 var (
-	devPathPattern     = regexp.MustCompile(`^/dev/[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)?$`)
-	namePattern        = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
-	mountPointPattern  = regexp.MustCompile(`^/[a-zA-Z0-9/_.-]*$`)
-	lvSizePattern      = regexp.MustCompile(`^(?:\d+(?:\.\d+)?[bBkKmMgGtTpPeE]?|\d+%(?:FREE|VG|PVS|ORIGIN))$`)
+	devPathPattern    = regexp.MustCompile(`^/dev/[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)?$`)
+	namePattern       = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
+	mountPointPattern = regexp.MustCompile(`^/[a-zA-Z0-9/_.-]*$`)
+	lvSizePattern     = regexp.MustCompile(`^(?:\d+(?:\.\d+)?[bBkKmMgGtTpPeE]?|\d+%(?:FREE|VG|PVS|ORIGIN))$`)
 )
 
 func (m *Manager) GetDiskPartitionTree(sessionID string) ([]DiskPartitionNode, error) {
@@ -76,6 +81,9 @@ func (m *Manager) GetDiskPartitionTree(sessionID string) ([]DiskPartitionNode, e
 	// 获取挂载信息
 	aux := fetchDiskAuxData(sess)
 	mountMap := parseFindmntOutput(aux.mount)
+	// LVM 工具使用 /dev/vg/lv，lsblk 和 findmnt 常用 dm-N 或 mapper 别名。
+	// 未挂载的卷也要保留文件系统信息，不能把它当成空卷。
+	indexLVFilesystems(nodes, lvm, mountMap)
 
 	var result []DiskPartitionNode
 	for _, node := range nodes {
@@ -88,7 +96,45 @@ func (m *Manager) GetDiskPartitionTree(sessionID string) ([]DiskPartitionNode, e
 	if result == nil {
 		result = []DiskPartitionNode{}
 	}
+	fillTreeMountDetails(result, mountMap, parseFstabPaths(aux.fstab))
 	return result, nil
+}
+
+func fillTreeMountDetails(nodes []DiskPartitionNode, mounts map[string]mountEntry, fstab map[string]bool) {
+	for i := range nodes {
+		n := &nodes[i]
+		if n.Mounted {
+			me, _ := lookupMountEntry(mounts, n.Path, n.MountPoint)
+			n.MountOpts = me.options
+			n.MountFrom = resolveMountFrom(DiskInfo{Mounted: true, MountOpts: me.options}, n.Path, n.MountPoint, fstab)
+		}
+		fillTreeMountDetails(n.Children, mounts, fstab)
+	}
+}
+
+func indexLVFilesystems(nodes []lsblkNode, lvm lvmHierarchy, mounts map[string]mountEntry) {
+	for _, n := range nodes {
+		if n.Type == "lvm" {
+			info := diskInfoFromLsblk(n, "", mounts, nil, nil)
+			vg, lv := parseDeviceMapperName("/dev/mapper/" + n.Name)
+			if vg != "" && lv != "" {
+				if vol, ok := lvm.lvs["/dev/"+vg+"/"+lv]; ok && (info.FSType != "" || info.MountPoint != "") {
+					me := mounts[vol.path]
+					if info.MountPoint != "" {
+						me.target = info.MountPoint
+					}
+					if info.FSType != "" {
+						me.fsType = info.FSType
+					}
+					if info.MountOpts != "" && info.MountOpts != "-" {
+						me.options = info.MountOpts
+					}
+					mounts[vol.path] = me
+				}
+			}
+		}
+		indexLVFilesystems(n.Children, lvm, mounts)
+	}
 }
 
 func fetchLVMHierarchy(sess *Session) lvmHierarchy {
@@ -157,7 +203,7 @@ func fetchLVMHierarchy(sess *Session) lvmHierarchy {
 }
 
 func parseLVMSize(s string) int64 {
-	s = strings.TrimSpace(strings.ToLower(s))
+	s = strings.TrimLeft(strings.TrimSpace(strings.ToLower(s)), "<>")
 	if s == "" {
 		return 0
 	}
@@ -197,6 +243,7 @@ func normalizeDevPath(p string) string {
 
 func buildDiskPartitionNode(node lsblkNode, lvm lvmHierarchy, mountMap map[string]mountEntry) DiskPartitionNode {
 	path := lsblkNodePath(node)
+	info := diskInfoFromLsblk(node, "", mountMap, nil, nil)
 	diskBytes := sizeBytesFromInterface(node.Size)
 	totalPartBytes := int64(0)
 	for _, child := range node.Children {
@@ -206,14 +253,25 @@ func buildDiskPartitionNode(node lsblkNode, lvm lvmHierarchy, mountMap map[strin
 	}
 	isFull := diskBytes > 0 && totalPartBytes >= diskBytes
 	item := DiskPartitionNode{
-		ID:     "disk-" + node.Name,
-		Kind:   "disk",
-		Name:   node.Name,
-		Path:   path,
-		Size:   formatLsblkSize(node.Size),
-		IsFull: isFull,
+		ID:         "disk-" + node.Name,
+		Kind:       "disk",
+		Name:       node.Name,
+		Path:       path,
+		Size:       formatLsblkSize(node.Size),
+		IsFull:     isFull,
+		FSType:     info.FSType,
+		MountPoint: info.MountPoint,
+		Mounted:    info.Mounted,
+	}
+	if pv, ok := lvm.pvs[path]; ok || strings.EqualFold(info.FSType, "LVM2_member") {
+		item.Children = append(item.Children, buildPVBranch(path, pv, lvm, mountMap))
+	} else if info.FSType != "" {
+		item.Children = append(item.Children, filesystemNode(path, info.FSType, info.MountPoint))
 	}
 	for _, child := range node.Children {
+		if child.Type == "lvm" && lvm.pvs[path].vgName != "" {
+			continue
+		}
 		item.Children = append(item.Children, buildChildPartitionNode(child, diskBytes, lvm, mountMap))
 	}
 	return item
@@ -253,17 +311,8 @@ func buildChildPartitionNode(node lsblkNode, parentBytes int64, lvm lvmHierarchy
 
 func buildPartitionNode(node lsblkNode, parentBytes int64, lvm lvmHierarchy, mountMap map[string]mountEntry) DiskPartitionNode {
 	path := lsblkNodePath(node)
-	fsType := stringifyLsblkField(node.Fstype)
-	mountPoint := stringifyLsblkField(node.Mountpoint)
-	// 从挂载表中查找信息
-	if me, ok := lookupMountEntry(mountMap, path, mountPoint); ok {
-		if mountPoint == "" {
-			mountPoint = me.target
-		}
-		if fsType == "" {
-			fsType = me.fsType
-		}
-	}
+	info := diskInfoFromLsblk(node, "", mountMap, nil, nil)
+	fsType, mountPoint := info.FSType, info.MountPoint
 	partBytes := sizeBytesFromInterface(node.Size)
 	isFull := parentBytes > 0 && partBytes > 0 && partBytes >= parentBytes
 	item := DiskPartitionNode{
@@ -289,7 +338,7 @@ func buildPartitionNode(node lsblkNode, parentBytes int64, lvm lvmHierarchy, mou
 	}
 
 	for _, child := range node.Children {
-		if strings.ToLower(strings.TrimSpace(child.Type)) == "lvm" {
+		if strings.EqualFold(child.Type, "lvm") && lvm.pvs[path].vgName != "" {
 			continue
 		}
 		item.Children = append(item.Children, buildChildPartitionNode(child, partBytes, lvm, mountMap))
@@ -300,11 +349,12 @@ func buildPartitionNode(node lsblkNode, parentBytes int64, lvm lvmHierarchy, mou
 func buildPVBranch(path string, pv pvInfo, lvm lvmHierarchy, mountMap map[string]mountEntry) DiskPartitionNode {
 	vgName := pv.vgName
 	pvNode := DiskPartitionNode{
-		ID:   "pv-" + strings.TrimPrefix(path, "/dev/"),
-		Kind: "pv",
-		Name: strings.TrimPrefix(path, "/dev/"),
-		Path: path,
-		Size: pv.size,
+		ID:     "pv-" + strings.TrimPrefix(path, "/dev/"),
+		Kind:   "pv",
+		Name:   strings.TrimPrefix(path, "/dev/"),
+		Path:   path,
+		Size:   pv.size,
+		VGName: vgName,
 	}
 	if vgName == "" {
 		return pvNode
@@ -312,12 +362,14 @@ func buildPVBranch(path string, pv pvInfo, lvm lvmHierarchy, mountMap map[string
 	vg := lvm.vgs[vgName]
 	vgBytes := parseLVMSize(vg.size)
 	vgNode := DiskPartitionNode{
-		ID:     "vg-" + vgName,
-		Kind:   "vg",
-		Name:   vgName,
-		Path:   "/dev/" + vgName,
-		Size:   vg.size,
-		VGName: vgName,
+		ID:      "vg-" + vgName,
+		Kind:    "vg",
+		PVCount: vg.pvCount,
+		LVCount: vg.lvCount,
+		Name:    vgName,
+		Path:    "/dev/" + vgName,
+		Size:    vg.size,
+		VGName:  vgName,
 	}
 	for _, lv := range lvm.lvsByVG[vgName] {
 		vgNode.Children = append(vgNode.Children, buildLVFromLVM(lv, mountMap, vgBytes))
@@ -344,6 +396,9 @@ func buildLVNode(node lsblkNode, lvm lvmHierarchy, mountMap map[string]mountEntr
 		}
 	}
 	vgName, lvName := parseDeviceMapperName(path)
+	if vgName == "" {
+		vgName, lvName = parseDeviceMapperName("/dev/mapper/" + node.Name)
+	}
 	item := DiskPartitionNode{
 		ID:         "lv-" + node.Name,
 		Kind:       "lv",
@@ -527,6 +582,32 @@ func (m *Manager) ExecuteDiskPartitionAction(sessionID string, req DiskPartition
 }
 
 func buildDiskPartitionCommand(req DiskPartitionActionRequest) (string, error) {
+	cmd, err := diskActionCommand(req)
+	if err != nil {
+		return "", err
+	}
+	// 读取列表和确认之间设备可能已经变更。初始化前再次检查，无法探测时停止。
+	switch strings.TrimSpace(req.Action) {
+	case "create_partition", "mkfs", "pvcreate", "setup_lvm":
+		dev := shellQuote(strings.TrimSpace(req.Device))
+		check := `DEV=` + dev + `
+[ -b "$DEV" ] && [ -r "$DEV" ] || { echo "设备不可用" >&2; exit 1; }
+STATE=$(lsblk -nr -o TYPE,MOUNTPOINT "$DEV") || exit 1
+case "${STATE% }" in
+  disk|part|lvm) ;;
+  *) echo "设备已挂载或有下级设备，已取消" >&2; exit 1 ;;
+esac
+`
+		if strings.TrimSpace(req.Action) != "create_partition" {
+			check += `blkid -p "$DEV" >/dev/null 2>&1; [ "$?" -eq 2 ] || { echo "设备已有签名或无法安全检测" >&2; exit 1; }
+`
+		}
+		cmd = check + cmd
+	}
+	return cmd, nil
+}
+
+func diskActionCommand(req DiskPartitionActionRequest) (string, error) {
 	action := strings.TrimSpace(req.Action)
 	switch action {
 	case "create_partition":
@@ -562,6 +643,12 @@ func buildDiskPartitionCommand(req DiskPartitionActionRequest) (string, error) {
 	}
 }
 
+// Validate 在弹出确认框之前按执行端相同的规则校验参数，不连接服务器。
+func (req DiskPartitionActionRequest) Validate() error {
+	_, err := buildDiskPartitionCommand(req)
+	return err
+}
+
 func buildCreatePartitionCommand(req DiskPartitionActionRequest) (string, error) {
 	device := strings.TrimSpace(req.Device)
 	if !devPathPattern.MatchString(device) {
@@ -588,10 +675,14 @@ LABEL=%s
 START=%s
 END=%s
 CUR_LABEL=$(parted -s "$DISK" print 2>/dev/null | awk -F': ' '/Partition Table/{print $2; exit}')
-if [ -z "$CUR_LABEL" ] || [ "$CUR_LABEL" = "unknown" ] || [ "$CUR_LABEL" = "loop" ]; then
+if [ -z "$CUR_LABEL" ] || [ "$CUR_LABEL" = "unknown" ]; then
+  blkid -p "$DISK" >/dev/null 2>&1; [ "$?" -eq 2 ] || { echo "设备已有签名或无法安全检测" >&2; exit 1; }
   parted -s "$DISK" mklabel "$LABEL" || exit 1
+elif [ "$CUR_LABEL" != "gpt" ] && [ "$CUR_LABEL" != "msdos" ]; then
+  echo "不支持的分区表，已取消" >&2; exit 1
 fi
-parted -s "$DISK" mkpart primary "$START" "$END" && partprobe "$DISK" 2>/dev/null || true`,
+parted -s "$DISK" mkpart primary "$START" "$END" || exit 1
+partprobe "$DISK" 2>/dev/null || true`,
 		shellQuote(device), shellQuote(label), shellQuote(start), shellQuote(end),
 	), nil
 }
@@ -611,9 +702,9 @@ func buildMkfsCommand(req DiskPartitionActionRequest) (string, error) {
 		return "", fmt.Errorf("不支持的文件系统: %s", fsType)
 	}
 	if fsType == "xfs" {
-		return fmt.Sprintf("mkfs.xfs -f %s", shellQuote(device)), nil
+		return fmt.Sprintf("mkfs.xfs %s", shellQuote(device)), nil
 	}
-	return fmt.Sprintf("mkfs.%s -F %s", fsType, shellQuote(device)), nil
+	return fmt.Sprintf("mkfs.%s %s", fsType, shellQuote(device)), nil
 }
 
 func buildMountCommand(req DiskPartitionActionRequest) (string, error) {
@@ -622,10 +713,10 @@ func buildMountCommand(req DiskPartitionActionRequest) (string, error) {
 	if !devPathPattern.MatchString(device) {
 		return "", fmt.Errorf("无效设备路径")
 	}
-	if !mountPointPattern.MatchString(mountPoint) {
+	if !mountPointPattern.MatchString(mountPoint) || path.Clean(mountPoint) == "/" || strings.Contains(mountPoint, "/../") || strings.HasSuffix(mountPoint, "/..") {
 		return "", fmt.Errorf("无效挂载点")
 	}
-	return fmt.Sprintf("mkdir -p %s && mount %s %s", shellQuote(mountPoint), shellQuote(device), shellQuote(mountPoint)), nil
+	return fmt.Sprintf(`MP=%s && mkdir -p "$MP" && command -v mountpoint >/dev/null && ! mountpoint -q "$MP" && mount %s "$MP"`, shellQuote(mountPoint), shellQuote(device)), nil
 }
 
 func buildPVCreateCommand(req DiskPartitionActionRequest) (string, error) {
@@ -659,17 +750,17 @@ func buildVGExtendCommand(req DiskPartitionActionRequest) (string, error) {
 	}
 	return fmt.Sprintf(`DEV=%s
 VG=%s
-CUR_VG=$(pvs --noheadings -o vg_name "$DEV" 2>/dev/null | tr -d ' ')
+PV_INFO=$(pvs --noheadings -o vg_name "$DEV") || exit 1
+CUR_VG=$(printf '%%s' "$PV_INFO" | tr -d ' ')
 if [ -z "$CUR_VG" ]; then
-  pvcreate -y "$DEV" || exit 1
+  vgextend "$VG" "$DEV" || exit 1
 elif [ "$CUR_VG" != "$VG" ]; then
   echo "$DEV 已属于其它卷组 $CUR_VG" >&2
   exit 1
 else
   echo "$DEV 已在卷组 $VG 中"
   exit 0
-fi
-vgextend "$VG" "$DEV"`, shellQuote(device), shellQuote(vgName)), nil
+fi`, shellQuote(device), shellQuote(vgName)), nil
 }
 
 func buildLVCreateCommand(req DiskPartitionActionRequest) (string, error) {
@@ -700,7 +791,7 @@ func buildGrowPartitionCommand(req DiskPartitionActionRequest) (string, error) {
 	if disk == "" && device != "" {
 		disk = parentDiskFromPartName(strings.TrimPrefix(device, "/dev/"))
 	}
-	if partNum == "" && device != "" {
+	if partNum == "" && device != "" && device != disk {
 		partNum = partitionNumber(strings.TrimPrefix(device, "/dev/"))
 	}
 	if disk == "" {
@@ -713,6 +804,9 @@ func buildGrowPartitionCommand(req DiskPartitionActionRequest) (string, error) {
 		return "", fmt.Errorf("无效磁盘路径")
 	}
 
+	if partNum != "" && !isAllDigits(partNum) {
+		return "", fmt.Errorf("无效分区号")
+	}
 	if partNum == "" {
 		return fmt.Sprintf(`DISK=%s
 PARTNUM=$(lsblk -ln -o NAME,TYPE "$DISK" | awk '$2=="part"{n=$1} END{if(n!=""){sub(/^.*[^0-9]/,"",n); print n}}')
@@ -721,15 +815,16 @@ if [ -z "$PARTNUM" ]; then
   exit 1
 fi
 if command -v growpart >/dev/null 2>&1; then
-  growpart "$DISK" "$PARTNUM"
+  growpart "$DISK" "$PARTNUM" || exit 1
 else
-  parted -s "$DISK" resizepart "$PARTNUM" 100%%
+  parted -s "$DISK" resizepart "$PARTNUM" 100%% || exit 1
 fi
 partprobe "$DISK" 2>/dev/null || true`, shellQuote(disk)), nil
 	}
 
 	return fmt.Sprintf(
-		`if command -v growpart >/dev/null 2>&1; then growpart %s %s; else parted -s %s resizepart %s 100%%; fi && partprobe %s 2>/dev/null || true`,
+		`if command -v growpart >/dev/null 2>&1; then growpart %s %s; else parted -s %s resizepart %s 100%%; fi || exit 1
+partprobe %s 2>/dev/null || true`,
 		shellQuote(disk), shellQuote(partNum),
 		shellQuote(disk), shellQuote(partNum), shellQuote(disk),
 	), nil
@@ -835,5 +930,13 @@ func buildSetupLVMCommand(req DiskPartitionActionRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return cmd + " && " + mkfs, nil
+	cmd += " && " + mkfs
+	if strings.TrimSpace(req.MountPoint) != "" {
+		mount, err := buildMountCommand(DiskPartitionActionRequest{Device: lvPath, MountPoint: req.MountPoint})
+		if err != nil {
+			return "", err
+		}
+		cmd += " && " + mount
+	}
+	return cmd, nil
 }

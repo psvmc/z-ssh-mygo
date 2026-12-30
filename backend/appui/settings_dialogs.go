@@ -3,17 +3,10 @@ package appui
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"z-ssh-mygo/backend/internal/models"
 )
 
-type updateResult struct {
-	Available      bool   `json:"available"`
-	Enabled        bool   `json:"enabled"`
-	CurrentVersion string `json:"currentVersion"`
-	LatestVersion  string `json:"latestVersion"`
-	ReleaseName    string `json:"releaseName"`
-	Notes          string `json:"notes"`
-	ReleaseURL     string `json:"releaseURL"`
-}
+type updateResult = models.UpdateCheckResult
 
 // registerSettingsDialogs 注册偏好设置、同步设置、关于与更新对话框。
 func registerSettingsDialogs(a *App) {
@@ -147,7 +140,7 @@ func preferencesDialog(a *App, m *prefsModel) {
 						a.checkUpdate(true)
 					})
 				})
-			}, "启动后会自动检查 GitHub Release；生产构建支持一键下载替换并重启。")
+			}, "启动后自动检查新版本，点击「立即更新」前往 GitHub 发布页下载安装包。")
 		})
 		formFooter(func() {
 			dlgDefaultButton("取消", func() { a.PrefsDialog.Set(false) })
@@ -347,76 +340,73 @@ func updateConfirmDialog(a *App) {
 			ui.Text("检查更新").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Overflow(s.Scroll))).Children(func() {
-			ui.Show(func() bool { return m.checking.Get() || m.errored.Get() != "" || !m.result.Get().Available }, func() {
-				ui.Text(func() string {
-					if m.checking.Get() {
-						return "正在检查更新…"
-					}
-					if e := m.errored.Get(); e != "" {
-						return "检查更新失败：" + e
-					}
-					r := m.result.Get()
-					if !r.Enabled {
-						return "当前构建未启用自动更新。"
-					}
-					if !r.Available {
-						return "当前已是最新版本 v" + r.CurrentVersion
-					}
-					return ""
-				}).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
-			})
-			ui.Show(func() bool { return m.result.Get().Available }, func() {
-				ui.Dynamic(func() {
-					r := m.result.Get()
-					ui.Row().Style(s.Of(s.Gap(12), s.Align(s.Center))).Children(func() {
-						ui.Text("版本").Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
-						ui.Textf("v%s  →  v%s", r.CurrentVersion, r.LatestVersion).
-							Style(s.Of(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colText)))
-					})
-					if r.ReleaseName != "" {
-						ui.Text(r.ReleaseName).Style(s.Of(s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(colText)))
-					}
-					notes := r.Notes
-					if notes == "" {
-						notes = "暂无更新说明"
-					}
-					ui.Column().Style(s.Of(s.Width(s.Fill), s.MaxHeight(320), s.Padding(12, 14), s.Radius(8),
-						s.Background(colCodeBG), s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Scroll))).Children(func() {
-						ui.Text(notes).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.LineHeight(1.6)))
-					})
-					if r.ReleaseURL != "" {
-						ui.Text("在 GitHub 查看 Release").Style(s.Of(s.FontSize(13), s.TextColor(colAccentHover), s.Cursor(s.CursorPointer))).
-							OnClick(func() {
-								if c := ui.Current(); c != nil {
-									c.OpenURL(r.ReleaseURL)
-								}
-							})
-					}
+			ui.Dynamic(func() {
+				r := m.result.Get()
+				var status string
+				switch {
+				case m.checking.Get():
+					status = "正在检查更新…"
+				case m.errored.Get() != "":
+					status = "检查更新失败：" + m.errored.Get()
+				case !r.Enabled:
+					status = "当前构建未启用自动更新。"
+				case r.Skipped:
+					status = "已跳过版本 v" + r.LatestVersion + "，当前版本 v" + r.CurrentVersion
+				case !r.Available:
+					status = "当前已是最新版本 v" + r.CurrentVersion
+				}
+				if status != "" {
+					ui.Text(status).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
+					return
+				}
+				ui.Row().Style(s.Of(s.Gap(12), s.Align(s.Center))).Children(func() {
+					ui.Text("版本").Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
+					ui.Textf("v%s  →  v%s", r.CurrentVersion, r.LatestVersion).
+						Style(s.Of(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colText)))
 				})
-			})
-			moduleActions(func() {
-				dlgDefaultButton("跳过该版本", func() {
-					v := m.result.Peek().LatestVersion
-					if v != "" {
-						go func() {
-							a.postError(a.Client.Post("/api/update/skip", map[string]string{"version": v}, nil))
-						}()
-					}
-					a.UpdateDialog.Set(false)
+				if r.ReleaseName != "" {
+					ui.Text(r.ReleaseName).Style(s.Of(s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(colText)))
+				}
+				notes := r.Notes
+				if notes == "" {
+					notes = "暂无更新说明"
+				}
+				ui.Column().Style(s.Of(s.Width(s.Fill), s.MaxHeight(320), s.Padding(12, 14), s.Radius(8),
+					s.Background(colCodeBG), s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Scroll))).Children(func() {
+					ui.Text(notes).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.LineHeight(1.6)))
 				})
-				ui.Row().Style(s.Of(s.Gap(10))).Children(func() {
-					dlgDefaultButton("稍后", func() { a.UpdateDialog.Set(false) })
-					dlgPrimaryButton("立即更新", func() {
-						if !m.result.Peek().Available {
-							return
+				if r.ReleaseURL != "" {
+					ui.Text("在 GitHub 查看 Release").Style(s.Of(s.FontSize(13), s.TextColor(colAccentHover), s.Cursor(s.CursorPointer))).
+						OnClick(func() {
+							if c := ui.Current(); c != nil {
+								c.OpenURL(r.ReleaseURL)
+							}
+						})
+				}
+				moduleActions(func() {
+					dlgDefaultButton("跳过该版本", func() {
+						v := m.result.Peek().LatestVersion
+						if v != "" {
+							go func() {
+								a.postError(a.Client.Post("/api/update/skip", map[string]string{"version": v}, nil))
+							}()
 						}
-						go func() {
-							if err := a.Client.Post("/api/update/apply", nil, nil); err != nil {
-								a.postError(err)
+						a.UpdateDialog.Set(false)
+					})
+					ui.Row().Style(s.Of(s.Gap(10))).Children(func() {
+						dlgDefaultButton("稍后", func() { a.UpdateDialog.Set(false) })
+						dlgPrimaryButton("立即更新", func() {
+							if !m.result.Peek().Available {
 								return
 							}
-							a.schedule(func() { a.UpdateDialog.Set(false) })
-						}()
+							go func() {
+								if err := a.Client.Post("/api/update/apply", nil, nil); err != nil {
+									a.postError(err)
+									return
+								}
+								a.schedule(func() { a.UpdateDialog.Set(false) })
+							}()
+						})
 					})
 				})
 			})

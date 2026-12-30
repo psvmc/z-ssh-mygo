@@ -1,0 +1,308 @@
+package appui
+
+import (
+	"fmt"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// 保留 disk-manage 标识以兼容已收藏的工具，查看页面只读取设备信息。
+func diskViewDialog(a *App, t *TerminalTab, panel ui.Element) {
+	sid := t.SessionID
+	items := ui.NewSignalFunc([]partitionNode{}, nil)
+	loading := ui.NewSignal(true)
+	failure := ui.NewSignal("")
+	closed := false
+	ui.OnCleanup(func() { closed = true })
+	load := func() {
+		if closed {
+			return
+		}
+		loading.Set(true)
+		failure.Set("")
+		go func() {
+			var resp struct{ Tree []partitionNode }
+			err := a.Client.Get(withQuery("/api/ssh/disk-partition/tree", map[string]string{"session_id": sid}), &resp)
+			a.schedule(func() {
+				if closed {
+					return
+				}
+				loading.Set(false)
+				if t.SessionID != sid {
+					failure.Set("连接已变更，请重新打开磁盘查看")
+					return
+				}
+				if err != nil {
+					failure.Set(err.Error())
+					return
+				}
+				items.Set(resp.Tree)
+			})
+		}()
+	}
+	toolDialogShell(panel, toolByID("disk-manage").Title, func() {
+		diskViewContent(items, loading, failure, load)
+	}, nil)
+	openLoad(load)
+}
+
+type diskRow struct {
+	node                      partitionNode
+	key                       string
+	depth                     int
+	branch, folded, continues bool
+	guides                    []bool
+}
+
+func diskLVM(n partitionNode) string {
+	switch n.Kind {
+	case "pv":
+		if n.VGName == "" {
+			return "未加入卷组"
+		}
+		return "VG · " + n.VGName
+	case "vg":
+		return fmt.Sprintf("%d PV · %d LV", n.PVCount, n.LVCount)
+	case "lv":
+		if n.VGName != "" {
+			return n.VGName + "/" + n.LVName
+		}
+	}
+	for _, c := range n.Children {
+		if c.Kind == "pv" {
+			return diskLVM(c)
+		}
+	}
+	return ""
+}
+
+// 用完整分支区分跨物理卷的同名卷组。筛选时自动展开匹配项的上级。
+func diskRows(nodes []partitionNode, filter, query string, folded map[string]bool) []diskRow {
+	query = strings.ToLower(strings.TrimSpace(query))
+	var rows []diskRow
+	var walk func([]partitionNode, string, int, bool)
+	walk = func(list []partitionNode, parent string, depth int, ancestorMatch bool) {
+		for _, n := range list {
+			key := parent + "|" + n.Kind + ":" + n.Path
+			found := ancestorMatch || query == "" || strings.Contains(strings.ToLower(strings.Join([]string{n.Name, n.Path, n.FSType, n.MountPoint, n.VGName, n.LVName, diskKindLabel(n.Kind), diskLVM(n)}, " ")), query)
+			matches := filter == "" || filter == n.Kind || filter == "lvm" && (n.Kind == "lv" || n.Kind == "pv" || n.Kind == "vg") || filter == "mounted" && n.Mounted || filter == "unmounted" && !n.Mounted && (n.Kind == "disk" || n.Kind == "partition" || n.Kind == "lv")
+			pos := len(rows)
+			rows = append(rows, diskRow{node: n, key: key, depth: depth})
+			walk(n.Children, key, depth+1, found)
+			if len(rows) == pos+1 && !(matches && found) {
+				rows = rows[:pos]
+				continue
+			}
+			if len(rows) > pos+1 {
+				rows[pos].branch = true
+				if folded[key] {
+					rows[pos].folded = true
+					rows = rows[:pos+1]
+				}
+			}
+		}
+	}
+	walk(nodes, "", 0, false)
+	return rows
+}
+
+func diskViewContent(items *ui.Signal[[]partitionNode], loading *ui.Signal[bool], failure *ui.Signal[string], load func()) {
+	var selected partitionNode
+	detail := ui.NewSignal(false)
+	show := func(v partitionNode) { selected = v; detail.Set(true) }
+	filter, keyword := ui.NewSignal(""), ui.NewSignal("")
+	folded := ui.NewSignalFunc(map[string]bool{}, nil)
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Shrink(0))).Children(func() {
+		dlgSelect(filter, []string{"", "disk", "partition", "lvm", "lv", "mounted", "unmounted"}, []string{"全部设备", "磁盘", "分区", "LVM", "逻辑卷", "已挂载", "未挂载"}, 116)
+		dlgSearchInput(keyword, "搜索设备、卷组、逻辑卷或挂载点", 0)
+		ui.Dynamic(func() {
+			if len(folded.Get()) > 0 {
+				dlgDefaultButton("全部展开", func() { folded.Set(map[string]bool{}) })
+				return
+			}
+			dlgDefaultButton("全部折叠", func() {
+				next := map[string]bool{}
+				for _, r := range diskRows(items.Peek(), filter.Peek(), keyword.Peek(), nil) {
+					if r.depth == 0 && r.branch {
+						next[r.key] = true
+					}
+				}
+				folded.Set(next)
+			})
+		})
+		dlgDefaultButton("刷新", load).Disabled(loading.Get)
+	})
+	lastFilter, lastQuery := "", ""
+	toggle := func(r diskRow) {
+		next := map[string]bool{}
+		for k, v := range folded.Peek() {
+			next[k] = v
+		}
+		if r.folded {
+			delete(next, r.key)
+		} else {
+			next[r.key] = true
+		}
+		folded.Set(next)
+	}
+	dlgTableWrap(func() {
+		diskLine(nil, nil, nil)
+		ui.ScrollView().Label("磁盘查看列表").Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Children(func() {
+			ui.Dynamic(func() {
+				if loading.Get() {
+					dlgEmpty("正在读取磁盘信息…")
+					return
+				}
+				if msg := failure.Get(); msg != "" {
+					dlgEmpty(msg)
+					return
+				}
+				f, q := filter.Get(), keyword.Get()
+				if f != lastFilter || q != lastQuery {
+					lastFilter, lastQuery = f, q
+					folded.Set(map[string]bool{})
+				}
+				rows := diskRows(items.Get(), f, q, folded.Get())
+				if len(rows) == 0 {
+					dlgEmpty("未找到匹配的设备")
+					return
+				}
+				// 从后向前标记当前分支是否还有同级节点，筛选、折叠后重新连接树线。
+				nextDepth := map[int]bool{}
+				for i := len(rows) - 1; i >= 0; i-- {
+					d := rows[i].depth
+					rows[i].continues = nextDepth[d]
+					nextDepth[d] = true
+					delete(nextDepth, d+1)
+				}
+				var guides []bool
+				for i := range rows {
+					r := &rows[i]
+					guides = append(guides[:r.depth], r.continues)
+					r.guides = append([]bool(nil), guides[1:]...)
+					diskLine(r, toggle, show)
+				}
+			})
+		})
+	})
+
+	modalDialog(detail, "详情", 540, func() {
+		d := selected
+		ui.Text(d.Name + " · " + diskKindLabel(d.Kind)).Style(titleSt)
+		for _, pair := range [][2]string{{"设备路径", d.Path}, {"容量", d.Size}, {"上级设备", d.Parent}, {"文件系统", d.FSType}, {"挂载点", d.MountPoint}, {"挂载来源", d.MountFrom}, {"挂载参数", d.MountOpts}, {"卷组", d.VGName}, {"逻辑卷", d.LVName}} {
+			if pair[1] == "" || pair[1] == "-" {
+				continue
+			}
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Start))).Children(func() {
+				ui.Text(pair[0]).Style(s.Of(subtleSt, s.Width(80), s.Shrink(0)))
+				ui.Text(pair[1]).Style(s.Of(s.Grow(1), s.MinWidth(0), s.TextColor(colText), s.FontSize(13)))
+			})
+		}
+		if d.Mounted && d.MountPoint != "" {
+			moduleActions(func() { toolCopy("复制挂载点", d.MountPoint) })
+		}
+	}, nil)
+}
+
+// 表头和设备行共用列宽。名称和路径分列，避免层级缩进挤占路径空间。
+func diskLine(r *diskRow, toggle func(diskRow), show func(partitionNode)) {
+	bg, height := colSurface, float32(42)
+	var n partitionNode
+	if r == nil {
+		bg, height = colSidebar, 34
+	} else {
+		n = r.node
+		if n.Kind == "disk" {
+			bg, height = colMuted, 46
+		}
+	}
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(height), s.Shrink(0), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Background(bg), s.Hover(s.Background(colSidebar)))).Children(func() {
+		cell := func(title string, width, grow float32, body func()) {
+			ui.Row().Style(s.Of(s.Width(width), s.Grow(grow), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Gap(5), s.Overflow(s.Clip))).Children(func() {
+				if r == nil {
+					ui.Text(title).Style(s.Of(subtleSt, s.FontWeight(s.Semibold), s.SingleLine(true)))
+					return
+				}
+				body()
+			})
+		}
+		cell("设备层级", 166, 2.7, func() {
+			for i, more := range r.guides {
+				last := i == len(r.guides)-1
+				ui.Box().Style(s.Of(s.Width(12), s.Height(s.Fill), s.Shrink(0))).Children(func() {
+					if more || last {
+						h := height
+						if !more {
+							h = height / 2
+						}
+						ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(10), s.Top(0), s.Width(1), s.Height(h), s.Background(colBorder)))
+					}
+					if last {
+						ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(10), s.Top(height/2), s.Width(8), s.Height(1), s.Background(colBorder)))
+					}
+				})
+			}
+			if r.branch {
+				svg, label := iconChevronDownSVG, "折叠"+n.Name
+				if r.folded {
+					svg, label = iconChevronRightSVG, "展开"+n.Name
+				}
+				diskGlyph(label, svg, func() { toggle(*r) })
+			} else {
+				ui.Box().Style(s.Width(21))
+			}
+			glyph, fg := "grid", colTextMuted
+			switch n.Kind {
+			case "disk":
+				glyph, fg = "coin", colInfoText
+			case "pv":
+				glyph, fg = "box", colPurpleText
+			case "vg":
+				glyph, fg = "folder-open", colPurpleText
+			case "lv":
+				glyph, fg = "link", colPurpleText
+			case "filesystem":
+				glyph, fg = "document", buttonColors[btnSuccess].text
+			}
+			icon(glyph, 16, fg).Style(s.Shrink(0))
+			ui.Text(n.Name).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0), s.Cursor(s.CursorPointer))).Tooltip(n.Name).OnClick(func() { show(n) })
+		})
+		cell("类型", 58, 0, func() { ui.Text(diskKindLabel(n.Kind)).Style(subtleSt) })
+		cell("设备路径", 118, 1.85, func() { toolCell(n.Path) })
+		cell("容量", 65, 0, func() { toolCell(n.Size) })
+		cell("文件系统 / 挂载", 114, 1.55, func() {
+			if n.Mounted {
+				ui.Column().Style(s.Of(s.MinWidth(0), s.Gap(1))).Children(func() {
+					ui.Text(n.MountPoint).Style(s.Of(s.SingleLine(true), s.FontSize(13), s.TextColor(buttonColors[btnSuccess].text), s.FontWeight(s.Semibold))).Tooltip(n.MountPoint)
+					ui.Text(n.FSType).Style(subtleSt)
+				})
+			} else {
+				ui.Column().Style(s.Of(s.MinWidth(0), s.Gap(1))).Children(func() {
+					toolCell(n.FSType)
+					if n.FSType != "" && n.FSType != "LVM2_member" {
+						ui.Text("未挂载").Style(subtleSt)
+					}
+				})
+			}
+		})
+		cell("LVM 信息", 100, 1.45, func() {
+			if v := diskLVM(n); v != "" {
+				ui.Text(v).Style(s.Of(s.MinWidth(0), s.SingleLine(true), s.FontSize(13), s.TextColor(colPurpleText))).Tooltip(v)
+			} else {
+				toolCell("")
+			}
+		})
+		cell("操作", 58, 0, func() {
+			diskGlyph("详情", iconInfoSVG, func() { show(n) })
+			diskGlyph("复制路径", iconCopySVG, func() { ui.Current().WriteClipboard(n.Path); toast("已复制") })
+		})
+	})
+}
+
+func diskGlyph(label string, svg *ui.SVG, click func()) {
+	ui.ButtonBase().Label(label).Tooltip(label).Style(s.Of(s.Width(21), s.Height(26), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOverlaySubtle)))).OnClick(click).Children(func() {
+		ui.Icon(svg).Style(s.Of(s.Width(16), s.Height(16), s.FontSize(16), s.TextColor(colTextMuted)))
+	})
+}

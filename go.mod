@@ -10,6 +10,7 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/xuri/excelize/v2 v2.9.1
 	golang.org/x/crypto v0.57.0
+	golang.org/x/mod v0.41.0
 	golang.org/x/text v0.43.0
 	modernc.org/sqlite v1.44.3
 )

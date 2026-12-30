@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pkg/browser"
+	"golang.org/x/mod/semver"
 
 	"z-ssh-mygo/backend/internal/models"
 	"z-ssh-mygo/backend/internal/settings"
@@ -77,13 +78,25 @@ func CheckForUpdate(currentVersion string) (models.UpdateCheckResult, error) {
 	if result.ReleaseURL == "" {
 		result.ReleaseURL = defaultGitHubWebBase + "/releases/latest"
 	}
-	if latest != "" && latest != strings.TrimPrefix(currentVersion, "v") && latest != skipped {
-		result.Available = true
+	if err := classifyRelease(&result, skipped); err != nil {
+		return result, err
 	}
 	progressMu.Lock()
 	latestURL = result.ReleaseURL
 	progressMu.Unlock()
 	return result, nil
+}
+
+func classifyRelease(result *models.UpdateCheckResult, skipped string) error {
+	normalize := func(v string) string { return "v" + strings.TrimPrefix(strings.TrimSpace(v), "v") }
+	current, latest := normalize(result.CurrentVersion), normalize(result.LatestVersion)
+	if !semver.IsValid(current) || !semver.IsValid(latest) {
+		return fmt.Errorf("无法识别版本号 %q 或 %q", result.CurrentVersion, result.LatestVersion)
+	}
+	newer := semver.Compare(latest, current) > 0
+	result.Skipped = newer && semver.Compare(latest, normalize(skipped)) == 0
+	result.Available = newer && !result.Skipped
+	return nil
 }
 
 // GetDownloadProgress 返回更新进度快照。

@@ -59,10 +59,10 @@ func renderToolDialog(app *App, t *TerminalTab, spec *toolSpec, panel ui.Element
 		dockerManageDialog(app, t, panel)
 	case "nginx-manage":
 		nginxManageDialog(app, t, panel)
+	case "disk-manage":
+		diskViewDialog(app, t, panel)
 	case "disk-partition":
 		partitionDialog(app, t, panel)
-	case "disk-manage":
-		diskManageDialog(app, t, panel)
 	case "user-manage":
 		userManageDialog(app, t, panel)
 	case "shell-job-manage":
@@ -1292,124 +1292,6 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 						}
 					}()
 				})
-			})
-		})
-	}, nil)
-}
-
-// diskNode 磁盘树节点。
-type diskNode struct {
-	ID         string     `json:"id"`
-	Kind       string     `json:"kind"`
-	Name       string     `json:"name"`
-	Path       string     `json:"path"`
-	Size       string     `json:"size"`
-	MountPoint string     `json:"mount_point"`
-	FS         string     `json:"fs_type"`
-	VGName     string     `json:"vg_name"`
-	Children   []diskNode `json:"children"`
-	Level      int        `json:"-"`
-}
-
-// diskManageDialog 复刻 DiskManageDialog：88% 宽、树表格（名称/路径/大小/挂载点/LVM 信息）。
-func diskManageDialog(app *App, t *TerminalTab, panel ui.Element) {
-	sessionID := t.SessionID
-	rows := ui.NewSignalFunc([]diskNode{}, nil)
-	loading := ui.NewSignal(true)
-	load := func() {
-		app.schedule(func() { loading.Set(true) })
-		go func() {
-			var resp struct {
-				Success bool       `json:"success"`
-				Tree    []diskNode `json:"tree"`
-			}
-			err := app.Client.Get(withQuery("/api/ssh/disk-partition/tree", map[string]string{"session_id": sessionID}), &resp)
-			app.schedule(func() {
-				loading.Set(false)
-				if err == nil && resp.Success {
-					var flat []diskNode
-					var walk func(nodes []diskNode, level int)
-					walk = func(nodes []diskNode, level int) {
-						for _, n := range nodes {
-							n.Level = level
-							flat = append(flat, n)
-							walk(n.Children, level+1)
-						}
-					}
-					walk(resp.Tree, 0)
-					rows.Set(flat)
-				}
-			})
-		}()
-	}
-	toolDialogShell(panel, toolByID("disk-manage").Title, func() {
-		openLoad(load)
-		moduleActions(func() { dlgDefaultButton("刷新", load) })
-		dlgTableWrap(func() {
-			cols := []ui.TableColumn{
-				{Title: "名称", Width: 0, MinWidth: 320},
-				{Title: "路径", Width: 0, MinWidth: 180},
-				{Title: "大小", Width: 100},
-				{Title: "挂载点", Width: 0, MinWidth: 180},
-				{Title: "LVM信息", Width: 0, MinWidth: 140},
-			}
-			ui.Dynamic(func() {
-				if loading.Get() {
-					dlgEmpty("加载中…")
-					return
-				}
-				list := rows.Get()
-				if len(list) == 0 {
-					dlgEmpty("暂无磁盘信息")
-					return
-				}
-				ui.Table(list, func(v diskNode) string { return v.ID }, cols, func(v diskNode, col int) {
-					switch col {
-					case 0:
-						ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Padding(0, 0, 0, float32(v.Level)*20))).Children(func() {
-							ic := "coin"
-							fg := colWarningText
-							switch v.Kind {
-							case "partition":
-								ic, fg = "grid", colPurpleText
-							case "pv":
-								ic, fg = "box", colInfoText
-							case "vg":
-								ic, fg = "layers", colPurpleText
-							case "lv":
-								ic, fg = "document", colAccentHover
-							case "filesystem":
-								ic, fg = "folder", colAccent
-							}
-							icon(ic, 15, fg)
-							ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
-							dlgTag(diskKindLabel(v.Kind), colTextMuted, colMuted)
-						})
-					case 1:
-						ui.Text(v.Path).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true)))
-					case 2:
-						ui.Text(v.Size).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-					case 3:
-						ui.Text(v.MountPoint).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true)))
-					case 4:
-						lvm := "-"
-						switch v.Kind {
-						case "pv":
-							if v.VGName != "" {
-								lvm = "→ " + v.VGName
-							}
-						case "vg":
-							lvm = v.Name
-						case "lv":
-							if v.VGName != "" {
-								lvm = v.VGName + " / " + v.Name
-							} else {
-								lvm = v.Name
-							}
-						}
-						ui.Text(lvm).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted)))
-					}
-				}).Label("磁盘管理")
 			})
 		})
 	}, nil)

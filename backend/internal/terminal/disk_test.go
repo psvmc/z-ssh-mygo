@@ -156,6 +156,14 @@ func TestLoginShell(t *testing.T) {
 	}
 }
 
+func TestDiskViewMapperAlias(t *testing.T) {
+	node := lsblkNode{Name: "vg--prod-lv--data", Path: "/dev/dm-0", Type: "lvm"}
+	info := diskInfoFromLsblk(node, "sda", nil, nil, nil)
+	if info.VGName != "vg-prod" || info.LVName != "lv-data" {
+		t.Fatalf("unexpected mapper alias: %+v", info)
+	}
+}
+
 func TestDiskInfoFromLsblkLVM(t *testing.T) {
 	node := lsblkNode{
 		Name:       "vg-lv",
