@@ -30,6 +30,7 @@ jobs:
             target: windows/amd64
             asset: windows-amd64.exe
             pattern: '*.exe'
+            setup_asset: windows-amd64-setup.exe
           - os: ubuntu-latest
             target: linux/amd64
             asset: linux-amd64.tar.gz
@@ -66,13 +67,24 @@ jobs:
           TARGET: ${{ matrix.target }}
           PATTERN: ${{ matrix.pattern }}
           ASSET: ${{ matrix.asset }}
+          SETUP_ASSET: ${{ matrix.setup_asset }}
         run: |
           go install "github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
-          mygo build -platform "$TARGET" -skip-installer
+          if [ -n "$SETUP_ASSET" ]; then
+            mygo build -platform "$TARGET"
+          else
+            mygo build -platform "$TARGET" -skip-installer
+          fi
           mkdir release
-          file=$(find dist -type f -name "$PATTERN" -print)
-          test -s "$file"
-          cp "$file" "release/ZLink-$RELEASE_TAG-$ASSET"
+          find dist -type f -name "$PATTERN" -print0 | while IFS= read -r -d '' file; do
+            if [ -n "$SETUP_ASSET" ] && [[ "$file" == *-setup-*.exe ]]; then
+              cp "$file" "release/ZLink-$RELEASE_TAG-$SETUP_ASSET"
+            else
+              cp "$file" "release/ZLink-$RELEASE_TAG-$ASSET"
+            fi
+          done
+          test -s "release/ZLink-$RELEASE_TAG-$ASSET"
+          if [ -n "$SETUP_ASSET" ]; then test -s "release/ZLink-$RELEASE_TAG-$SETUP_ASSET"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -96,5 +108,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum ZLink-* > SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "ZLink $RELEASE_TAG" --generate-notes ZLink-* SHA256SUMS.txt
+          assets=(ZLink-* SHA256SUMS.txt)
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "ZLink $RELEASE_TAG" --generate-notes "${assets[@]}"
+          fi
