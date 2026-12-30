@@ -66,81 +66,177 @@ func (m *prefsModel) fill(a *App) {
 	m.showGroups.Set(cur.ShowGroupServers)
 }
 
-// preferencesDialog 复刻 PreferencesDialog：80% 宽紧凑弹窗、label-width 120。
+// prefsCard 偏好设置分组卡片：标题 + 可选说明 + 内容。
+func prefsCard(title, hint string, body func()) ui.Element {
+	return ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(8, 12), s.Radius(10),
+		s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(3))).Children(func() {
+			ui.Text(title).Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
+			if hint != "" {
+				ui.Text(hint).Style(s.Of(s.FontSize(12), s.LineHeight(1.55), s.TextColor(colTextMuted)))
+			}
+		})
+		body()
+	})
+}
+
+// prefsHint 表单项下方说明文字。
+func prefsHint(text string) {
+	ui.Text(text).Style(s.Of(s.FontSize(12), s.LineHeight(1.55), s.TextColor(colTextMuted)))
+}
+
+// prefsInput 偏好设置输入框：与主题一致的圆角边框与聚焦环。
+func prefsInput(value *ui.Signal[string], placeholder string) ui.Element {
+	focus := ui.NewSignal(false)
+	hover := ui.NewSignal(false)
+	el := ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(36), s.Radius(8), s.Padding(0, 10),
+		s.Background(colField), s.BorderWidth(1), s.Cursor(s.CursorText),
+		s.Dynamic(func() s.Attr {
+			switch {
+			case focus.Get():
+				return s.Of(s.BorderColor(colAccent), s.Background(colField))
+			case hover.Get():
+				return s.Of(s.BorderColor(colFieldBorder), s.Background(colFieldHover))
+			}
+			return s.Of(s.BorderColor(colFieldBorder), s.Background(colField))
+		}))).OnHover(hover.Set).Children(func() {
+		input := ui.TextInput(value).Placeholder(placeholder).
+			Style(s.Of(s.Grow(1), s.MinWidth(0), s.Height(34), s.Padding(0), s.FontSize(13),
+				s.BorderWidth(0), s.Radius(0), s.Background(s.Transparent), s.TextColor(colText)))
+		input.OnFocus(focus.Set)
+	})
+	return el
+}
+
+// prefsThemeCard 主题选择卡片：每项带预览色块、名称与选中标记。
+func prefsThemeCard(sel *ui.Signal[int], idx int, label, desc string, bg, panel, accent, fg s.Color) ui.Element {
+	active := func() bool { return sel.Get() == idx }
+	return ui.Row().Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(54), s.Padding(6, 10),
+		s.Gap(10), s.Align(s.Center), s.Radius(10), s.Cursor(s.CursorPointer),
+		s.BorderWidth(1), s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.Background(colAccentSoft), s.BorderColor(colAccent))
+			}
+			return s.Of(s.Background(colField), s.BorderColor(colBorder))
+		}))).OnClick(func() { sel.Set(idx) }).Children(func() {
+		// 缩略预览：模拟标题栏 + 面板 + 主色按钮
+		ui.Column().Style(s.Of(s.Width(68), s.Height(42), s.Shrink(0), s.Radius(6), s.Overflow(s.Clip),
+			s.Background(bg), s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(13), s.Background(panel), s.Padding(0, 6),
+				s.Align(s.Center), s.Gap(4))).Children(func() {
+				ui.Box().Style(s.Of(s.Width(5), s.Height(5), s.Radius(999), s.Background(accent)))
+				ui.Box().Style(s.Of(s.Width(22), s.Height(3), s.Radius(2), s.Background(fg)))
+			})
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Padding(6, 6), s.Gap(6), s.Align(s.Center))).Children(func() {
+				ui.Box().Style(s.Of(s.Width(14), s.Height(14), s.Radius(4), s.Background(accent)))
+				ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(3))).Children(func() {
+					ui.Box().Style(s.Of(s.Width(s.Percent(78)), s.Height(3), s.Radius(2), s.Background(fg)))
+					ui.Box().Style(s.Of(s.Width(s.Percent(52)), s.Height(3), s.Radius(2), s.Background(fg)))
+				})
+			})
+		})
+		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(4))).Children(func() {
+			ui.Text(label).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colText)))
+			ui.Text(desc).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true))).Tooltip(desc)
+		})
+		// 选中标记
+		ui.Box().Style(s.Of(s.Width(20), s.Height(20), s.Radius(999), s.Shrink(0), s.Align(s.Center),
+			s.Justify(s.Center), s.BorderWidth(1), s.Dynamic(func() s.Attr {
+				if active() {
+					return s.Of(s.Background(colAccent), s.BorderColor(colAccent))
+				}
+				return s.Of(s.Background(colSurface), s.BorderColor(colBorder))
+			}))).Children(func() {
+			ui.Show(active, func() { icon("check", 12, colAccentWhite) })
+		})
+	})
+}
+
+// preferencesDialog 复刻 PreferencesDialog：外观、路径与行为、更新三组卡片。
 func preferencesDialog(a *App, m *prefsModel) {
 	theme, editor, downloadDir, showGroups := m.theme, m.editor, m.downloadDir, m.showGroups
 	dialogWithClose(a.PrefsDialog, func(panel ui.Element) {
-		panel.Style(s.Of(s.Width(s.Percent(80)), s.MaxWidth(920), s.Padding(0), s.Gap(0), s.Radius(12),
-			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+		panel.Style(s.Of(s.Width(s.Percent(86)), s.MaxWidth(920), s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0),
+			s.Radius(12), s.Overflow(s.Clip), s.Background(colBG), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
-			ui.Text("偏好设置").Style(titleSt)
+			s.Gap(10), s.Shrink(0), s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(colAccentSoft))).Children(func() { icon("setting", 16, colAccentHover) })
+			ui.Column().Style(s.Of(s.Gap(1), s.MinWidth(0))).Children(func() {
+				ui.Text("偏好设置").Style(s.Of(titleSt, s.NoWrap(true)))
+				ui.Text("外观、路径与行为").Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.NoWrap(true)))
+			})
 		})
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(18), s.Overflow(s.Scroll))).Children(func() {
-			formRow("应用主题", func() {
-				ui.Row().Style(s.Of(s.Gap(2), s.Padding(3), s.Radius(10), s.BorderWidth(1), s.BorderColor(colBorder),
-					s.Background(colMuted))).Children(func() {
-					for i, lbl := range []string{"亮色", "暗色"} {
-						i, lbl := i, lbl
-						active := func() bool { return theme.Get() == i }
-						ui.Box().Style(s.Of(s.MinHeight(28), s.Padding(0, 14), s.Radius(7), s.Align(s.Center),
-							s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
-								if active() {
-									return s.Of(s.Background(colAccent), s.TextColor(colAccentWhite))
-								}
-								return s.Of(s.Background(s.Transparent), s.TextColor(colTextMuted))
-							}))).OnClick(func() { theme.Set(i) }).Children(func() {
-							ui.Text(lbl).Style(s.Of(s.FontSize(13), s.Dynamic(func() s.Attr {
-								if active() {
-									return s.Of(s.FontWeight(s.Medium), s.TextColor(colAccentWhite))
-								}
-								return s.TextColor(colTextMuted)
-							})))
+		ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Children(func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(8, 14), s.Gap(6))).Children(func() {
+				// 外观
+				prefsCard("外观", "", func() {
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Stretch))).Children(func() {
+						prefsThemeCard(theme, 0, "亮色", "浅灰背景与白色面板，适合明亮环境",
+							s.Hex("#eef1f6"), s.Hex("#ffffff"), s.Hex("#22c55e"), s.Hex("#1e293b"))
+						prefsThemeCard(theme, 1, "暗色", "石板灰背景，搭配柔和青绿与灰白文字",
+							nightBG, nightPanel, nightAccent, nightMuted)
+					})
+				})
+				// 路径与行为
+				prefsCard("路径与行为", "", func() {
+					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+						ui.Text("文档打开程序").Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+						ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+							prefsInput(editor, "留空则使用系统默认关联程序").Style(s.Grow(1))
+							dlgDefaultButton("浏览", func() {
+								go func() {
+									p, err := pickExecutable()
+									a.postError(err)
+									if err == nil && p != "" {
+										a.schedule(func() { editor.Set(p) })
+									}
+								}()
+							})
 						})
-					}
+						prefsHint("远程文件双击编辑时将使用此程序打开本地临时副本；保存后自动上传。Windows 下 VS Code 请填写 Code.exe 完整路径，或安装 shell 命令后填写 code。")
+					})
+					ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(1), s.Background(colBorder)))
+					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+						ui.Text("下载目录").Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+						ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+							prefsInput(downloadDir, "留空则使用 用户/Downloads/Z_SSH_ROOT").Style(s.Grow(1))
+							dlgDefaultButton("浏览", func() {
+								go func() {
+									p, err := pickDirectory()
+									a.postError(err)
+									if err == nil && p != "" {
+										a.schedule(func() { downloadDir.Set(p) })
+									}
+								}()
+							})
+						})
+						prefsHint("远程文件/文件夹下载保存位置；实际文件在「下载目录/年月日-时分秒/」下（如 2026-06-04-15-30-45）。")
+					})
+					ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(1), s.Background(colBorder)))
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.Justify(s.SpaceBetween))).Children(func() {
+						ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(4))).Children(func() {
+							ui.Text("分组服务器").Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+							prefsHint("开启后左侧分组树下显示各分组内的服务器，双击服务器可快速连接。")
+						})
+						ui.Switch(showGroups, "").Style(s.Shrink(0))
+					})
+				})
+				// 软件更新
+				prefsCard("软件更新", "启动后自动检查新版本，点击「立即更新」前往 GitHub 发布页下载安装包。", func() {
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.Justify(s.SpaceBetween))).Children(func() {
+						ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.MinWidth(0))).Children(func() {
+							icon("info", 15, colInfoText)
+							ui.Text("当前版本 v" + a.Version.Peek()).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+						})
+						dlgDefaultButton("检查更新", func() {
+							a.PrefsDialog.Set(false)
+							a.checkUpdate(true)
+						})
+					})
 				})
 			})
-			formRowHint("文档打开程序", func() {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-					ui.TextInput(editor).Placeholder("留空则使用系统默认关联程序").Style(s.Grow(1))
-					dlgDefaultButton("浏览", func() {
-						go func() {
-							p, err := pickExecutable()
-							a.postError(err)
-							if err == nil && p != "" {
-								a.schedule(func() { editor.Set(p) })
-							}
-						}()
-					})
-				})
-			}, "远程文件双击编辑时将使用此程序打开本地临时副本；保存后自动上传。Windows 下 VS Code 请填写 Code.exe 完整路径，或安装 shell 命令后填写 code。")
-			formRowHint("下载目录", func() {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-					ui.TextInput(downloadDir).Placeholder("留空则使用 用户/Downloads/Z_SSH_ROOT").Style(s.Grow(1))
-					dlgDefaultButton("浏览", func() {
-						go func() {
-							p, err := pickDirectory()
-							a.postError(err)
-							if err == nil && p != "" {
-								a.schedule(func() { downloadDir.Set(p) })
-							}
-						}()
-					})
-				})
-			}, "远程文件/文件夹下载保存位置；实际文件在「下载目录/年月日-时分秒/」下（如 2026-06-04-15-30-45）。")
-			formRowHint("分组服务器", func() {
-				ui.Switch(showGroups, "")
-			}, "开启后左侧分组树下显示各分组内的服务器，双击服务器可快速连接。")
-			formRowHint("软件更新", func() {
-				ui.Row().Style(s.Of(s.Gap(12), s.Align(s.Center))).Children(func() {
-					ui.Text("当前版本 v" + a.Version.Peek()).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-					dlgDefaultButton("检查更新", func() {
-						a.PrefsDialog.Set(false)
-						a.checkUpdate(true)
-					})
-				})
-			}, "启动后自动检查新版本，点击「立即更新」前往 GitHub 发布页下载安装包。")
 		})
 		formFooter(func() {
 			dlgDefaultButton("取消", func() { a.PrefsDialog.Set(false) })
@@ -216,7 +312,7 @@ func syncSettingsDialog(a *App, m *syncModel) {
 	}
 	syncProgressDialog(a.SyncBusy)
 	dialogWithClose(a.SyncDialog, func(panel ui.Element) {
-		panel.Style(s.Of(s.Width(520), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
+		panel.Style(s.Of(s.Width(680), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
@@ -274,7 +370,7 @@ func syncSettingsDialog(a *App, m *syncModel) {
 // aboutDialog 复刻 AboutDialog：520px。
 func aboutDialog(a *App) {
 	dialogWithClose(a.AboutDialog, func(panel ui.Element) {
-		panel.Style(s.Of(s.Width(520), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
+		panel.Style(s.Of(s.Width(520), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
@@ -332,7 +428,7 @@ func newUpdateModel() *updateModel {
 func updateConfirmDialog(a *App) {
 	m := a.updateModel
 	dialogWithClose(a.UpdateDialog, func(panel ui.Element) {
-		panel.Style(s.Of(s.Width(680), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
+		panel.Style(s.Of(s.Width(680), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),

@@ -14,8 +14,8 @@ const (
 
 // shellCwdHookCommand 在 bash 的 PROMPT_COMMAND 中直接内联 printf 上报目录，不依赖外部函数名，
 // 即使将来环境变化也不会出现 command not found。zsh 分支放在 eval 字符串中执行，避免 dash/sh 解析数组语法。
-// 单行整体以分号串联并在末尾执行 stty echo，保证同一次读取内必定恢复终端回显。
-const shellCwdHookCommand = `stty -echo; __zlink_pwd(){ printf '\033]7;%s\007' "$PWD"; }; PROMPT_COMMAND='printf "\033]7;%s\007" "$PWD"'${PROMPT_COMMAND:+";$PROMPT_COMMAND"}; [ -n "$ZSH_VERSION" ] && eval 'precmd_functions+=("__zlink_pwd")' 2>/dev/null; stty echo`
+// PTY 关闭回显时提交命令的换行可能不可见。仅在安装结束时输出一次 CRLF，避免两个提示符连在同一行。
+const shellCwdHookCommand = `stty -echo; __zlink_pwd(){ printf '\033]7;%s\007' "$PWD"; }; PROMPT_COMMAND='printf "\033]7;%s\007" "$PWD"'${PROMPT_COMMAND:+";$PROMPT_COMMAND"}; [ -n "$ZSH_VERSION" ] && eval 'precmd_functions+=("__zlink_pwd")' 2>/dev/null; printf '\r\n'; stty echo`
 
 // writeShellCwdHook 在会话刚创建、尚未暴露给用户输入前同步写入钩子命令。
 // 配合 RequestPty 初始 ECHO=0，安装命令不会被 tty 回显；末尾 stty echo 恢复交互回显。

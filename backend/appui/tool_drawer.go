@@ -45,7 +45,7 @@ var toolDetails = map[string]toolDetail{
 
 var drawerStar = parseIcon(`<path d="m12 2.7 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5-4.7-4.6 6.5-.9Z"/>`)
 var drawerStarFilled = parseIcon(`<path fill="currentColor" d="m12 2.7 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5-4.7-4.6 6.5-.9Z"/>`)
-var drawerGreen = s.LightDark(s.Hex("#15803d"), s.Hex("#6ee7b7"))
+var drawerGreen = s.LightDark(s.Hex("#15803d"), nightAccentHover)
 
 func drawerTint(spec *toolSpec) (s.Color, s.Color) {
 	switch spec.ID {
@@ -101,7 +101,7 @@ func toolTile(app *App, spec *toolSpec, open func(*toolSpec)) {
 	hover := ui.NewSignal(false)
 	ui.Row().Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(70), s.Align(s.Center), s.Radius(10), s.BorderWidth(1), s.Padding(0, 8, 0, 0), s.Dynamic(func() s.Attr {
 		if hover.Get() {
-			return s.Of(s.Background(s.LightDark(s.Hex("#f5fdf8"), s.Hex("#162a22"))), s.BorderColor(colAccent))
+			return s.Of(s.Background(s.LightDark(s.Hex("#f5fdf8"), s.Hex("#2b403f"))), s.BorderColor(colAccent))
 		}
 		return s.Of(s.Background(colSurface), s.BorderColor(colBorder))
 	}))).OnHover(hover.Set).Children(func() {
@@ -114,7 +114,7 @@ func toolTile(app *App, spec *toolSpec, open func(*toolSpec)) {
 		})
 		ui.Dynamic(func() {
 			starred := slices.Contains(app.favoriteTools.Get(), spec.ID)
-			label, g, color := "收藏", drawerStar, s.LightDark(s.Hex("#94a3b8"), s.Hex("#888894"))
+			label, g, color := "收藏", drawerStar, s.LightDark(s.Hex("#94a3b8"), s.Hex("#8e9baa"))
 			if starred {
 				label, g, color = "取消收藏", drawerStarFilled, colWarningText
 			}
@@ -207,7 +207,7 @@ func toolDrawer(app *App, t *TerminalTab) {
 						return s.Of(s.Width(s.Percent(share)), s.Height(34), s.Justify(s.Center))
 					}
 					return s.Of(s.Height(42), s.Padding(0, 5))
-				}), s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorPointer), s.BorderWidth(0, 0, 2, 0), s.Dynamic(func() s.Attr {
+				}), s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorPointer), s.BorderWidth(0, 0, 1, 0), s.Dynamic(func() s.Attr {
 					if category.Get() == name {
 						return s.BorderColor(colAccent)
 					}

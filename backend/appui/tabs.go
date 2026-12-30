@@ -158,6 +158,7 @@ func (a *App) reconnectTerminal(t *TerminalTab) {
 	t.Status.Set("reconnecting")
 	t.Files.Set(nil)
 	t.Selected.Set("")
+	t.fileHighlight.Set("")
 	t.Screen.mu.Lock()
 	t.Screen.alternate(false)
 	t.Screen.state, t.Screen.pending, t.Screen.showCur = 0, nil, true

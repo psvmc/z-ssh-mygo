@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -28,6 +29,13 @@ func uploadPickFile() ([]string, error) {
 func (t *TerminalTab) openFileDialog(app *App, action string) {
 	switch action {
 	case "create":
+		t.createKind.Set("file")
+		t.dialogOpen.Set("file-create")
+	case "create-dir":
+		t.createKind.Set("dir")
+		t.dialogOpen.Set("file-create")
+	case "create-file":
+		t.createKind.Set("file")
 		t.dialogOpen.Set("file-create")
 	case "upload":
 		t.openUploadDialog(app)
@@ -47,12 +55,16 @@ func (t *TerminalTab) openFileDialog(app *App, action string) {
 }
 
 func (t *TerminalTab) renderFileDialog(app *App, open string, panel ui.Element) {
-	fileFormDialog(panel, open, app, t, "file-create", "新建",
-		[]toolField{{Key: "name", Label: "名称"}, {Key: "type", Label: "类型 (file/dir)", Default: "file"}},
+	fileFormDialog(panel, open, app, t, "file-create", "新建文件",
+		[]toolField{{Key: "name", Label: "名称", Placeholder: "例如 notes.txt"}},
 		func(vals map[string]string) (string, any) {
+			kind := "file"
+			if t.createKind.Peek() == "dir" {
+				kind = "dir"
+			}
 			return withQuery("/api/ssh/create", map[string]string{
 				"session_id": t.SessionID, "dir": t.Path.Peek(),
-				"name": vals["name"], "type": vals["type"],
+				"name": vals["name"], "type": kind,
 			}), nil
 		})
 	fileFormDialog(panel, open, app, t, "file-rename", "重命名",
@@ -63,7 +75,7 @@ func (t *TerminalTab) renderFileDialog(app *App, open string, panel ui.Element) 
 				"session_id": t.SessionID, "path": f.Path, "name": vals["name"],
 			}), nil
 		})
-	fileFormDialog(panel, open, app, t, "file-delete", "删除", nil,
+	fileFormDialog(panel, open, app, t, "file-delete", "确认删除", nil,
 		func(vals map[string]string) (string, any) {
 			f, _ := t.selectedFile()
 			return withQuery("/api/ssh/delete", map[string]string{
@@ -78,15 +90,10 @@ func (t *TerminalTab) renderFileDialog(app *App, open string, panel ui.Element) 
 				"session_id": t.SessionID, "path": f.Path, "mode": vals["mode"],
 			}), nil
 		})
-	fileFormDialog(panel, open, app, t, "file-symlink", "创建软链接",
-		[]toolField{{Key: "name", Label: "链接名称"}, {Key: "target", Label: "目标路径"}},
-		func(vals map[string]string) (string, any) {
-			return "/api/ssh/symlink", map[string]any{
-				"session_id": t.SessionID, "remote_dir": t.Path.Peek(),
-				"name": vals["name"], "target": vals["target"],
-			}
-		})
-
+	if open == "file-symlink" {
+		symlinkDialog(app, t, panel)
+		return
+	}
 }
 
 func fileFormDialog(panel ui.Element, open string, app *App, t *TerminalTab, id, title string, fields []toolField,
@@ -95,7 +102,21 @@ func fileFormDialog(panel ui.Element, open string, app *App, t *TerminalTab, id,
 	if open != id {
 		return
 	}
-	panel.Style(toolDialogPanelStyle())
+	deleting := id == "file-delete"
+	if id == "file-create" && t.createKind.Peek() == "dir" {
+		title = "新建文件夹"
+		if len(fields) > 0 {
+			fields = append([]toolField{}, fields...)
+			fields[0].Placeholder = "例如 my-folder"
+		}
+	}
+	width := float32(420)
+	if id == "file-chmod" || deleting {
+		width = 380
+	}
+	panel.Style(s.Of(s.Width(width), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12),
+		s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 	ui.Row().Style(dialogHeaderSt).Children(func() {
 		ui.Text(title).Style(titleSt)
 	})
@@ -110,22 +131,42 @@ func fileFormDialog(panel ui.Element, open string, app *App, t *TerminalTab, id,
 	}
 	ui.Column().Style(s.Of(dialogBodySt, s.Padding(20), s.Gap(12))).Children(func() {
 		if item, ok := t.selectedFile(); ok && id != "file-create" {
-			ui.Text(item.Path).Style(subtleSt)
+			if deleting {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					remoteFileIcon(item)
+					ui.Text(item.Name).Style(labelSt, s.MinWidth(0), s.SingleLine(true)).Tooltip(item.Name)
+				})
+			}
+			p := ui.Text(item.Path).Style(subtleSt)
+			if id == "file-chmod" || deleting {
+				p.Style(s.Width(s.Fill), s.SingleLine(true)).Tooltip(item.Path)
+			}
+			if deleting {
+				ui.Text("删除后无法恢复。").Style(s.FontSize(12), s.TextColor(colDangerText))
+			}
 		}
 		for _, f := range fields {
-			if f.Key == "type" {
-				dlgSelect(vals[f.Key], []string{"file", "dir"}, []string{"文件", "目录"}, 220)
-				continue
-			}
 			field(f.Label, vals[f.Key], f.Placeholder)
 		}
 	})
 	formFooter(func() {
 		actionButton("取消", btnDefault, btnRegular, func() { t.dialogOpen.Set("") })
-		actionButton("确定", btnPrimary, btnRegular, func() {
+		label, kind := "确定", btnPrimary
+		if deleting {
+			label, kind = "删除", btnDanger
+		}
+		actionButton(label, kind, btnRegular, func() {
 			v := map[string]string{}
 			for k, sig := range vals {
 				v[k] = sig.Peek()
+			}
+			if id == "file-create" {
+				name := strings.TrimSpace(v["name"])
+				if name == "" || strings.ContainsAny(name, `/\`) {
+					toast("名称不能为空且不能包含 /")
+					return
+				}
+				v["name"] = name
 			}
 			path, body := build(v)
 			go func() {
@@ -152,9 +193,16 @@ func (t *TerminalTab) openUploadDialog(app *App) {
 	}
 	t.uploadPaths(app, paths)
 }
+func (t *TerminalTab) uploadDirectory() string {
+	if path := t.Path.Get(); t.SessionID != "" && path == t.listedDir {
+		return path
+	}
+	return ""
+}
+
 func (t *TerminalTab) uploadPaths(app *App, paths []string) {
-	sid, dir := t.SessionID, t.listedDir
-	if sid == "" || dir == "" || dir != t.Path.Peek() {
+	sid, dir := t.SessionID, t.uploadDirectory()
+	if dir == "" {
 		toast("请先加载远程目录")
 		return
 	}

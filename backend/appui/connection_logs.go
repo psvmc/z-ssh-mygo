@@ -11,7 +11,7 @@ import (
 )
 
 func registerLogsDialog(a *App) {
-	dialogFrameContract(dialogFrameOpts{open: a.LogsDialog, title: "连接日志", width: pctW(92), height: 90, stretchBody: true, body: func() {
+	dialogFrameContract(dialogFrameOpts{open: a.LogsDialog, title: "连接日志", width: pxW(1140), height: 88, limitHeight: 720, bodyPad: 14, stretchBody: true, body: func() {
 		server := ui.NewSignal("0")
 		status := ui.NewSignal("all")
 		keyword := ui.NewSignal("")
@@ -53,7 +53,7 @@ func registerLogsDialog(a *App) {
 					values = append(values, strconv.FormatInt(srv.ID, 10))
 					labels = append(labels, srv.Name)
 				}
-				dlgSelect(server, values, labels, 184)
+				dlgSelect(server, values, labels, 158)
 			})
 			dlgSelect(status, []string{"all", "success", "failed"}, []string{"全部状态", "成功", "失败"}, 114)
 			dlgSearchInput(keyword, "搜索服务器、地址、协议或消息", 0)

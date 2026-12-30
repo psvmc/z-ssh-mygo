@@ -563,7 +563,7 @@ func (a *App) openServiceStatsDialog(t *TerminalTab) {
 		return
 	}
 	child := &App{Client: a.Client, Maximized: ui.NewSignal(false), statsTarget: t, Settings: ui.NewSignal(a.Settings.Peek())}
-	w := mygo.NewWindow(mygo.WindowOptions{Title: "服务统计 · " + t.ServerName, Width: 1180, Height: 640, Frameless: true, MinWidth: 820, MinHeight: 440, Content: ui.View(child.statsView)})
+	w := mygo.NewWindow(mygo.WindowOptions{Title: "服务统计 · " + t.ServerName, Width: 1060, Height: 480, Frameless: true, MinWidth: 820, MinHeight: 340, Content: ui.View(child.statsView)})
 	child.SetWindow(w)
 	a.statsWindows[t.ServerID] = w
 	w.OnClosed(func() {

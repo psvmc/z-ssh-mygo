@@ -350,13 +350,13 @@ func quickCommandDialog(a *App) {
 	}
 
 	dialogFrameContract(dialogFrameOpts{
-		open: a.QuickCmdDialog, title: "常用指令", width: pctW(96), height: 92,
+		open: a.QuickCmdDialog, title: "常用指令", width: pxW(1080), height: 88, limitHeight: 710,
 		stretchBody: true, bodyPad: 16,
 		body: func() {
 			openLoad(load)
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch))).Children(func() {
-				// 左：分组面板（200px，sidebar 底）
-				qcPanel(colSidebar, s.Width(200), s.Shrink(0)).Children(func() {
+				// 左侧分组随窗口宽度调整。
+				qcPanel(colSidebar, s.Width(s.Percent(22)), s.MinWidth(156), s.MaxWidth(216), s.Shrink(0)).Children(func() {
 					qcPanelHead("分组", func() {
 						listButton("＋ 添加", btnSuccess, func() { openGroupForm(nil) })
 					})
@@ -467,7 +467,7 @@ func quickCommandDialog(a *App) {
 
 	// 指令表单（参考 QuickCommandFormDialog.vue：60% 宽）
 	dialogFrameContract(dialogFrameOpts{
-		open: cmdFormOpen, width: pctW(60), height: 0, bodyPad: 20,
+		open: cmdFormOpen, width: pxW(580), height: 0, bodyPad: 20,
 		header: func() {
 			ui.Text(func() string {
 				if editingCmd.Get() > 0 {

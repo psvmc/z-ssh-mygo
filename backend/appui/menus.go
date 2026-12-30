@@ -15,9 +15,34 @@ func styleMenu(m *ui.Menu) {
 	m.MaxWidth(380)
 }
 
+var (
+	menuChevronDown = parseIcon(`<path d="M6.5 9.5 12 15l5.5-5.5" stroke-width="2.4"/>`)
+	menuChevronUp   = parseIcon(`<path d="M6.5 14.5 12 9l5.5 5.5" stroke-width="2.4"/>`)
+)
+
+func menuChevron(open *ui.Signal[bool]) {
+	ui.Box().Style(s.Width(14), s.Height(14), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Show(open.Get, func() { drawerGlyph(menuChevronUp, 14, drawerGreen) }, func() { drawerGlyph(menuChevronDown, 14, colTextMuted) })
+	})
+}
+
 func actionMenu(label string, size buttonSize, build func(*ui.Menu)) ui.Element {
-	return ui.PopoverMenuButton(label, func(m *ui.Menu) { styleMenu(m); build(m) }).
-		Style(buttonStyle(btnDefault, size), s.Justify(s.Start), s.TextAlign(s.Start), s.Gap(5))
+	open := ui.NewSignal(false)
+	font := float32(12)
+	if size == btnRegular {
+		font = 13
+	}
+	trigger := ui.ButtonBase().Label(label).Style(buttonStyle(btnDefault, size), s.Gap(4), s.Shrink(0),
+		s.Hover(s.Background(colAccentSoft), s.BorderColor(colAccent)), s.Dynamic(func() s.Attr {
+			if open.Get() {
+				return s.Of(s.Background(colAccentSoft), s.BorderColor(colAccent), s.TextColor(drawerGreen))
+			}
+			return s.Attr{}
+		})).Children(func() {
+		ui.Text(label).Style(s.FontSize(font), s.SingleLine(true), s.Shrink(0))
+		menuChevron(open)
+	})
+	return trigger.PopoverMenuButton(func(m *ui.Menu) { styleMenu(m); build(m) }, ui.PopoverMenuButtonOptions{Open: open, Placement: ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4}})
 }
 
 func dlgSelect(value *ui.Signal[string], options, labels []string, width float32) ui.Element {
@@ -50,7 +75,7 @@ func dlgSelect(value *ui.Signal[string], options, labels []string, width float32
 			return s.Of()
 		}))).Children(func() {
 		ui.Text(display).Style(s.Of(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Start), s.FontSize(13), s.TextColor(colText)))
-		icon("chevron-down", 14, colTextMuted).Style(s.Shrink(0))
+		menuChevron(open)
 	})
 	return trigger.PopoverMenuButton(func(m *ui.Menu) {
 		styleMenu(m)

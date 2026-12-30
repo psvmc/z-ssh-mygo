@@ -114,7 +114,7 @@ func diskViewContent(items *ui.Signal[[]partitionNode], loading *ui.Signal[bool]
 	show := func(v partitionNode) { selected = v; detail.Set(true) }
 	filter, keyword := ui.NewSignal(""), ui.NewSignal("")
 	folded := ui.NewSignalFunc(map[string]bool{}, nil)
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Shrink(0))).Children(func() {
+	dlgToolbar(func() {
 		dlgSelect(filter, []string{"", "disk", "partition", "lvm", "lv", "mounted", "unmounted"}, []string{"全部设备", "磁盘", "分区", "LVM", "逻辑卷", "已挂载", "未挂载"}, 116)
 		dlgSearchInput(keyword, "搜索设备、卷组、逻辑卷或挂载点", 0)
 		ui.Dynamic(func() {

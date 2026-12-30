@@ -231,6 +231,12 @@ func parseSystemdMirrorFlags(out string) []string {
 	return mirrors
 }
 
+// ValidateDockerMirrors lets the native editor check addresses before saving.
+func ValidateDockerMirrors(input []string) error {
+	_, err := normalizeDockerMirrors(input)
+	return err
+}
+
 func normalizeDockerMirrors(input []string) ([]string, error) {
 	mirrors := []string{}
 	seen := map[string]bool{}

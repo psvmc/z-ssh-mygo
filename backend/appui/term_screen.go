@@ -15,7 +15,7 @@ import (
 )
 
 // ANSI 16 色调色板，GPU 直接绘制，无 WebView。
-// ANSI 16 色调色板：与参考 xtermTheme.js 的亮色/暗色主题一致。
+// 仅基础色和高亮色随主题变化，扩展色与真彩色由终端输出指定。
 var ansiPaletteLight = [16]style.Color{
 	s.Hex("#383a42"), s.Hex("#e45649"), s.Hex("#50a14f"), s.Hex("#c18401"),
 	s.Hex("#4078f2"), s.Hex("#a626a4"), s.Hex("#0184bc"), s.Hex("#fafafa"),
@@ -24,10 +24,10 @@ var ansiPaletteLight = [16]style.Color{
 }
 
 var ansiPaletteDark = [16]style.Color{
-	s.Hex("#3f3f46"), s.Hex("#f87171"), s.Hex("#4ade80"), s.Hex("#facc15"),
-	s.Hex("#60a5fa"), s.Hex("#c084fc"), s.Hex("#22d3ee"), s.Hex("#e4e4e7"),
-	s.Hex("#71717a"), s.Hex("#fca5a5"), s.Hex("#86efac"), s.Hex("#fde047"),
-	s.Hex("#93c5fd"), s.Hex("#d8b4fe"), s.Hex("#67e8f9"), s.Hex("#fafafa"),
+	s.Hex("#424c56"), s.Hex("#e58d8a"), s.Hex("#86c39a"), s.Hex("#dab780"),
+	s.Hex("#90b6dd"), s.Hex("#b4a1d8"), s.Hex("#81c0c6"), s.Hex("#c5ced7"),
+	s.Hex("#8997a6"), nightDanger, s.Hex("#a6d3b2"), s.Hex("#e7cb9b"),
+	s.Hex("#a8c9e6"), s.Hex("#cbb7e3"), s.Hex("#9ed4d5"), s.Hex("#dde2e7"),
 }
 
 var ansiPalette = ansiPaletteLight
@@ -549,10 +549,12 @@ func (t *termScreen) paint(p *ui.Painter, r ui.Rect, dark bool, focused bool) {
 	defaultFG := style.Hex("#334155")
 	defaultBG := style.Hex("#f4f6f9")
 	cursorCol := s.Hex("#16a34a")
+	selection := style.RGBA(60, 145, 245, 0.3)
 	if dark {
-		defaultFG = style.Hex("#e4e4e7")
-		defaultBG = style.Hex("#1a1a20")
-		cursorCol = s.Hex("#34d399")
+		defaultFG = ansiPaletteDark[7]
+		defaultBG = nightTerminal
+		cursorCol = nightAccent
+		selection = style.RGBA(117, 163, 202, 0.30)
 	}
 	p.Fill(r, defaultBG, 0)
 
@@ -603,7 +605,7 @@ func (t *termScreen) paint(p *ui.Painter, r ui.Rect, dark bool, focused bool) {
 			left := max(0, min(t.anchor, t.extent)-base)
 			right := min(cols, max(t.anchor, t.extent)-base)
 			if right > left {
-				p.Fill(ui.Rect{X: r.X + float32(left)*cellW, Y: y, W: float32(right-left) * cellW, H: lineH}, style.RGBA(60, 145, 245, 0.3), 0)
+				p.Fill(ui.Rect{X: r.X + float32(left)*cellW, Y: y, W: float32(right-left) * cellW, H: lineH}, selection, 0)
 			}
 		}
 		// 文本按前景色与字重分段绘制，减少 Shape 次数

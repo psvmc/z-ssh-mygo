@@ -56,9 +56,10 @@ func serverMonitorDialog(app *App, t *TerminalTab, panel ui.Element) {
 	}
 	dialogFrameSwitchTool(panel, toolByID("monitor").Title, tab, []string{"总览", "内存占用排行", "CPU 占用排行"}, func() {
 		moduleActions(func() {
+			drawerGlyph(iconClockSVG, 15, colTextMuted)
 			ui.Text(stamp).Style(s.Of(subtleSt, s.SingleLine(true), s.MinWidth(0), s.Grow(1))).Tooltip(stamp)
 
-			dlgDefaultButton("刷新", load)
+			dlgDefaultButton("刷新", load).Disabled(func() bool { return stamp.Get() == "刷新中…" })
 		})
 		ui.Dynamic(func() {
 			if loading.Get() {

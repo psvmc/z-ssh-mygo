@@ -240,8 +240,11 @@ func TestSyncProgressDialog(t *testing.T) {
 
 func TestGroupToggleAlignment(t *testing.T) {
 	a := newTestApp(t)
-	node := &groupNode{ID: 1, Name: "生产环境", Children: []*groupNode{{ID: 2, Name: "数据库"}}}
+	node := &groupNode{ID: 1, Name: "生产环境", ServerCount: 128, Children: []*groupNode{{ID: 2, Name: "数据库"}}}
 	tt := ui.NewTester(func() { ui.Column().Children(func() { groupNodeView(a, node, 0) }) }, 240, 180)
+	if !tt.HasExactText("128") || !tt.HasExactText("0") || tt.HasExactText("(128)") {
+		t.Fatalf("group counts: %v", tt.Texts())
+	}
 	for _, action := range []string{"折叠", "展开"} {
 		label := action + node.Name
 		button, ok := tt.Find(label)
@@ -256,6 +259,38 @@ func TestGroupToggleAlignment(t *testing.T) {
 		if tt.HasExactText("数据库") != (action == "展开") || a.GroupFilter.Peek() != 0 {
 			t.Fatalf("%s: %v", label, tt.Texts())
 		}
+	}
+}
+
+func TestGroupRootNotCollapsible(t *testing.T) {
+	a := newTestApp(t)
+	root := &groupNode{ID: 0, Name: "全部服务器", ServerCount: 2, Children: []*groupNode{
+		{ID: 1, Name: "生产环境", ServerCount: 2, Children: []*groupNode{{ID: 2, Name: "数据库", ServerCount: 1}}},
+	}}
+	tt := ui.NewTester(func() { ui.Column().Children(func() { groupNodeView(a, root, 0) }) }, 240, 180)
+	// 根节点「全部服务器」不显示展开/折叠图标
+	for _, label := range []string{"折叠全部服务器", "展开全部服务器"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("root node should not have toggle %q: %v", label, tt.Texts())
+		}
+	}
+	if !tt.HasExactText("生产环境") || !tt.HasExactText("数据库") {
+		t.Fatalf("root node should stay expanded: %v", tt.Texts())
+	}
+	// 子分组仍可折叠/展开
+	if err := tt.Click("折叠生产环境"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if tt.HasExactText("数据库") {
+		t.Fatalf("sub group should collapse: %v", tt.Texts())
+	}
+	if err := tt.Click("展开生产环境"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if !tt.HasExactText("数据库") {
+		t.Fatalf("sub group should expand: %v", tt.Texts())
 	}
 }
 

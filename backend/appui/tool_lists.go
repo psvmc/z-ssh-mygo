@@ -44,7 +44,7 @@ func toolListView[T any](items *ui.Signal[[]T], loading *ui.Signal[bool], loadEr
 		}
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Shrink(0))).Children(func() {
 			ui.Text(title).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colText)))
-			ui.Textf("显示 %d / %d 条", len(rows), len(all)).Style(subtleSt)
+			dlgTag(fmt.Sprintf("显示 %d / %d 条", len(rows), len(all)), colTextMuted, colMuted)
 			ui.Spacer()
 			if status != nil {
 				status()
@@ -200,7 +200,7 @@ func shellJobsView(items *ui.Signal[[]shellJob], loading *ui.Signal[bool], loadE
 					}
 				})
 			}
-		}).RowHeight(42).Label("后台任务")
+		}).RowHeight(40).Label("后台任务")
 	})
 }
 
@@ -238,6 +238,6 @@ func commandHistoryView(items *ui.Signal[[]commandHistoryItem], loading *ui.Sign
 					}
 					toolCell(stamp)
 				}
-			}).RowHeight(42).OnActivate(func(i int) { run(rows[i].Command) }).Label("历史命令")
+			}).RowHeight(40).OnActivate(func(i int) { run(rows[i].Command) }).Label("历史命令")
 		})
 }

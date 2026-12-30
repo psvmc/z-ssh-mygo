@@ -104,14 +104,16 @@ type remoteBrowser struct {
 	skipLink  bool
 	pickFile  func(FileItem)
 	isPicked  func(string) bool
-	busy      *ui.Signal[bool]
-	path      *ui.Signal[string]
-	input     *ui.Signal[string]
-	files     *ui.Signal[[]FileItem]
-	checked   *ui.Signal[map[string]bool]
-	loading   *ui.Signal[bool]
-	extra     func()
-	seq       int
+	// pickAny 为 true 时文件夹行也显示「选择」按钮，进入目录改为双击（软链接目标选择）。
+	pickAny bool
+	busy    *ui.Signal[bool]
+	path    *ui.Signal[string]
+	input   *ui.Signal[string]
+	files   *ui.Signal[[]FileItem]
+	checked *ui.Signal[map[string]bool]
+	loading *ui.Signal[bool]
+	extra   func()
+	seq     int
 }
 
 func newRemoteBrowser(app *App, sid *ui.Signal[string], title string, pickDir, accent bool) *remoteBrowser {
@@ -239,10 +241,15 @@ func (b *remoteBrowser) view() {
 	if b.accent {
 		bg = colSidebar
 	}
-	ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Radius(10), s.Overflow(s.Clip),
-		s.Background(bg), s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
+	ui.Column().Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Radius(10),
+		s.Overflow(s.Clip), s.Background(bg), s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
 		// 面板头：标题 + 当前路径
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12, 8, 12), s.Gap(4), s.Shrink(0))).Children(func() {
+			if b.pickAny {
+				symlinkSection("1", b.title)
+				ui.Text("可选择文件或文件夹，双击进入目录").Style(subtleSt, s.FontSize(12))
+				return
+			}
 			ui.Text(b.title).Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
 			ui.Text(func() string {
 				if v := b.path.Get(); v != "" {
@@ -405,20 +412,30 @@ func (b *remoteBrowser) itemRow(f FileItem) {
 		return
 	}
 	if b.pickFile != nil {
-		// 批量替换的浏览列表：文件夹点击进入，文件显示「选择 / 已选」。
+		// 批量替换/软链接目标选择：文件夹点击或双击进入，行内显示「选择 / 已选」。
 		picked := func() bool { return b.isPicked(f.Path) }
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(38), s.Padding(6, 8), s.Gap(8), s.Align(s.Center),
+		row := ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(38), s.Padding(6, 8), s.Gap(8), s.Align(s.Center),
 			s.Radius(6), s.Background(s.Transparent), s.Dynamic(func() s.Attr {
+				if picked() {
+					return s.Of(s.Background(colAccentSoft), s.BorderWidth(1), s.BorderColor(colAccent))
+				}
 				if f.IsDir {
-					return s.Cursor(s.CursorPointer)
+					return s.Of(s.Cursor(s.CursorPointer))
 				}
 				return s.Attr{}
 			}))).OnClick(func() {
-			if f.IsDir {
+			if f.IsDir && !b.pickAny {
 				b.load(f.Path)
 			}
-		}).Children(func() {
-			if f.IsDir {
+		}).OnPointer(func(e ui.PointerEvent) {
+			if b.pickAny && f.IsDir && e.Kind == ui.PointerPress && e.Button == 0 && e.Clicks == 2 {
+				b.load(f.Path)
+			}
+		})
+		row.Children(func() {
+			if b.pickAny {
+				remoteFileIcon(f)
+			} else if f.IsDir {
 				icon("folder-open", 15, colAccentHover)
 			} else {
 				icon("document", 15, colTextMuted)
@@ -431,7 +448,17 @@ func (b *remoteBrowser) itemRow(f FileItem) {
 				}
 				ui.Text(meta).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
 			})
-			ui.Show(func() bool { return !f.IsDir }, func() {
+			// 软链接弹窗中文件夹与文件都可作为指向目标；批量替换只允许选择文件。
+			ui.Show(func() bool { return !f.IsDir || b.pickAny }, func() {
+				if b.pickAny {
+					ui.Show(picked, func() {
+						drawerGlyph(iconCheckSVG, 16, colAccentHover)
+						ui.Text("已选").Style(s.FontSize(12), s.TextColor(colAccentHover))
+					}, func() {
+						listButton("选择", btnDefault, func() { b.pickFile(f) }).Style(s.MinHeight(26), s.FontSize(12), s.Padding(0, 10))
+					})
+					return
+				}
 				label := "选择"
 				if picked() {
 					label = "已选"

@@ -75,6 +75,19 @@ func TestParseOsc7Path(t *testing.T) {
 	}
 }
 
+func TestLoginPromptSeparator(t *testing.T) {
+	var stdin bytes.Buffer
+	if err := writeShellCwdHook(&stdin); err != nil {
+		t.Fatal(err)
+	}
+	// ECHO=0 时不会回显提交命令的换行。分隔符只属于初始化，不能装入每次执行的提示符钩子。
+	line := stdin.String()
+	const sep = "printf '\\r\\n'"
+	if !strings.HasSuffix(line, "; "+sep+"; stty echo\n") || strings.Count(line, sep) != 1 || strings.Count(line, "\n") != 1 {
+		t.Fatalf("expected a single line break between login prompts, command=%q", line)
+	}
+}
+
 func TestShellCwdHookCommandFormat(t *testing.T) {
 	if !strings.Contains(shellCwdHookCommand, `PROMPT_COMMAND='printf "\033]7;%s\007" "$PWD"'`) {
 		t.Fatalf("hook command must inline printf OSC 7 in PROMPT_COMMAND, got: %s", shellCwdHookCommand)

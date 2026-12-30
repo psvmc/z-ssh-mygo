@@ -15,7 +15,7 @@ import (
 func modeSwitchRow(label string, sel *ui.Signal[int], labels []string, bordered bool) {
 	st := s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16), s.Shrink(0))
 	if bordered {
-		st = s.Of(st, s.Padding(0, 0, 12, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))
+		st = s.Of(st, s.Padding(7, 12), s.Radius(8), s.Background(colSidebar), s.BorderWidth(1), s.BorderColor(colBorder))
 	}
 	ui.Row().Style(st).Children(func() {
 		ui.Text(label).Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
@@ -131,9 +131,9 @@ func fileMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 
 	// 命令预览子窗（复刻 .file-migrate-command-preview-dialog）
 	dialogWithClose(previewOpen, func(p ui.Element) {
-		p.Style(s.Of(toolDialogPanelStyle(), s.Width(s.Percent(80)), s.MaxWidth(s.Percent(80)), s.Height(0)))
+		p.Style(compactPanelStyle(760))
 		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("命令预览").Style(titleSt) })
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10))).Children(func() {
+		ui.Column().Style(dialogBodySt, s.Gap(10)).Children(func() {
 			m := "copy"
 			if mode.Peek() == 1 {
 				m = "move"
@@ -840,7 +840,11 @@ func registerReplacePreviewDialog(app *App, open *ui.Signal[bool], items *ui.Sig
 	mode *ui.Signal[int], rules *ui.Signal[[]*replaceRule]) {
 	active := ui.NewSignal("")
 	dialogWithClose(open, func(panel ui.Element) {
-		panel.Style(toolDialogPanelStyle())
+		h := float32(168 + 46*min(11, len(items.Peek())))
+		if mode.Peek() == 1 {
+			h = 660
+		}
+		panel.Style(workspacePanel(1080, max(h, 300)))
 		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("预览").Style(titleSt) })
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16, 20), s.Gap(12))).Children(func() {
 			list := items.Get()
@@ -1002,9 +1006,10 @@ type highlightSeg struct {
 }
 
 var (
-	hlInsertStyle = s.Of(s.Background(s.RGBA(250, 204, 21, 0.5)), s.TextColor(colText), s.Radius(2))
-	hlRemoveStyle = s.Of(s.Background(s.RGBA(248, 113, 113, 0.22)), s.TextColor(s.Hex("#b91c1c")),
-		s.Radius(2), s.Strikethrough(true))
+	hlInsertStyle = s.Of(s.Background(s.LightDark(s.RGBA(250, 204, 21, 0.5), nightWarning.Alpha(.24))),
+		s.TextColor(colText), s.Radius(2))
+	hlRemoveStyle = s.Of(s.Background(s.LightDark(s.RGBA(248, 113, 113, 0.22), nightDanger.Alpha(.18))),
+		s.TextColor(s.LightDark(s.Hex("#b91c1c"), nightDanger)), s.Radius(2), s.Strikethrough(true))
 	hlPlainStyle = s.Of(s.TextColor(colText))
 )
 

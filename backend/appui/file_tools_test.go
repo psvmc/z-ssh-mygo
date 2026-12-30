@@ -3,7 +3,9 @@ package appui
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo/ui"
 	"z-ssh-mygo/backend/internal/terminal"
 )
 
@@ -35,6 +37,25 @@ func TestSortFileItems(t *testing.T) {
 	}
 	if len(sortFileItems(list, false)) != 4 {
 		t.Fatal("symlink not kept")
+	}
+}
+
+func TestRemoteFilePanelSort(t *testing.T) {
+	tab := newTerminalTab("t", 1, "demo", "sess", "/", nil)
+	tab.Files.Set([]FileItem{
+		{Name: "z.txt", Path: "/z.txt"},
+		{Name: "zeta", Path: "/zeta", IsDir: true},
+		{Name: "a.txt", Path: "/a.txt"},
+		{Name: "alpha", Path: "/alpha", IsDir: true},
+	})
+	got := names(tab.filteredFiles())
+	if len(got) != 4 || got[0] != "alpha" || got[1] != "zeta" || got[2] != "a.txt" || got[3] != "z.txt" {
+		t.Fatalf("default order: %v", got)
+	}
+	tab.FileFilter.Set("a")
+	got = names(tab.filteredFiles())
+	if len(got) != 3 || got[0] != "alpha" || got[1] != "zeta" || got[2] != "a.txt" {
+		t.Fatalf("filtered order: %v", got)
 	}
 }
 
@@ -174,4 +195,58 @@ func TestComposeRelativeAndFilter(t *testing.T) {
 	if got := filterComposeFiles(list, "nope"); len(got) != 0 {
 		t.Fatal(got)
 	}
+}
+
+func TestOpenCreateDialogKind(t *testing.T) {
+	a := newTestApp(t)
+	tab := newTerminalTab("t", 1, "demo", "sess", "/srv", nil)
+	tab.openFileDialog(a, "create-dir")
+	if tab.dialogOpen.Peek() != "file-create" || tab.createKind.Peek() != "dir" {
+		t.Fatalf("create-dir: dialog=%q kind=%q", tab.dialogOpen.Peek(), tab.createKind.Peek())
+	}
+	tab.openFileDialog(a, "create-file")
+	if tab.dialogOpen.Peek() != "file-create" || tab.createKind.Peek() != "file" {
+		t.Fatalf("create-file: dialog=%q kind=%q", tab.dialogOpen.Peek(), tab.createKind.Peek())
+	}
+	tab.openFileDialog(a, "symlink")
+	if tab.dialogOpen.Peek() != "file-symlink" {
+		t.Fatalf("symlink: dialog=%q", tab.dialogOpen.Peek())
+	}
+}
+
+func TestSymlinkDialogLayout(t *testing.T) {
+	a := newTestApp(t)
+	tab := newTerminalTab("t", 1, "demo", "sess", "/srv/api", nil)
+	tab.Path.Set("/srv/api")
+	tab.Status.Set("connected")
+	show := ui.NewTester(func() {
+		a.post = ui.Current().Post
+		ui.Column().Style(rootCol).Children(func() {
+			ui.Dialog(ui.NewSignal(true), func(panel ui.Element) {
+				symlinkDialog(a, tab, panel)
+			})
+		})
+	}, 1280, 720)
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+		show.Frame()
+		if show.HasExactText("添加软连接") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, want := range []string{"添加软连接", "浏览远程文件", "创建软连接", "创建位置", "软连接名称", "指向路径", "创建结果", "取消", "创建"} {
+		if !show.HasExactText(want) {
+			t.Fatalf("missing %q: %v", want, show.Texts())
+		}
+	}
+	if !show.HasExactText("/srv/api/current") {
+		t.Fatalf("preview path wrong: %v", show.Texts())
+	}
+	// 未选择指向目标时创建按钮处于禁用态：点击后弹窗不应关闭。
+	_ = show.Click("创建")
+	show.Frame()
+	if !show.HasExactText("创建结果") {
+		t.Fatalf("dialog should stay open without target: %v", show.Texts())
+	}
+	show.Close()
 }

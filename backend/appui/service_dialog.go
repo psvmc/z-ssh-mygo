@@ -586,14 +586,14 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		if v == nil {
 			return
 		}
-		panel.Style(toolDialogPanelStyle())
+		panel.Style(compactPanelStyle(680))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 			ui.Text("服务详情").Style(titleSt)
 		})
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(14), s.Overflow(s.Scroll))).Children(func() {
+		ui.Column().Style(dialogBodySt, s.Gap(14)).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
-				ui.Text(v.Name).Style(s.Of(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(colText)))
+				ui.Text(v.Name).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(colText)).Tooltip(v.Name)
 				serviceStatePill(*v)
 				ui.Spacer()
 				copyChip(app, v.Name)

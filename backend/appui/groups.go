@@ -147,8 +147,9 @@ func sortServersByGroupTree(list []ServerItem, tree []*groupNode) []ServerItem {
 }
 
 // groupTreeView 渲染左侧多级分组树（el-tree 样式：34 高节点、6 圆角、缩进按层级）。
+// 容器左右内边距保持一致，避免分组列表相对外层侧栏左右间距不均。
 func groupTreeView(a *App) {
-	ui.ScrollView().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8, 16, 12, 10))).Children(func() {
+	ui.ScrollView().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8, 12, 12, 12))).Children(func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(1))).Children(func() {
 			for _, root := range a.groupTreeSnapshot() {
 				groupNodeView(a, root, 0)
@@ -173,6 +174,10 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 		return
 	}
 	indent := float32(depth * 16)
+	if n.ID == 0 {
+		// 根节点不显示折叠箭头，仅保留 8px 左侧间隙。
+		indent += 8
+	}
 	collapsed := ui.NewSignal(false)
 	isSelected := func() bool { return a.GroupFilter.Get() == n.ID }
 	row := ui.Row().Style(s.Of(s.Height(34), s.Padding(0, 6, 0, indent), s.Radius(6), s.Gap(6), s.Align(s.Center),
@@ -190,25 +195,29 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 		m.Item("删除").Danger().OnClick(func() { a.deleteGroup(n.ID) })
 	}).OnClick(func() { a.selectGroup(n.ID) }).Children(func() {
 		slot := s.Of(s.Width(18), s.Height(22), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))
-		if len(n.Children) > 0 {
-			action := func() string {
-				if collapsed.Get() {
-					return "展开" + n.Name
-				}
-				return "折叠" + n.Name
-			}
-			ui.ButtonBase().Label(action).Tooltip(action).Style(s.Of(slot, s.Radius(5),
-				s.Cursor(s.CursorPointer), s.Hover(s.Background(colOverlaySubtle)))).
-				OnClick(func() { collapsed.Set(!collapsed.Peek()) }).Children(func() {
-				ui.Icon(func() *ui.SVG {
+		// 根节点「全部服务器」固定展开，不显示展开/折叠图标，也不可折叠；
+		// 同时不保留图标占位，避免文件夹图标左侧出现多余留空。
+		if n.ID != 0 {
+			if len(n.Children) > 0 {
+				action := func() string {
 					if collapsed.Get() {
-						return iconChevronRightSVG
+						return "展开" + n.Name
 					}
-					return iconChevronDownSVG
-				}).Style(s.Of(s.Width(16), s.Height(16), s.FontSize(16), s.TextColor(colTextMuted)))
-			})
-		} else {
-			ui.Box().Style(slot)
+					return "折叠" + n.Name
+				}
+				ui.ButtonBase().Label(action).Tooltip(action).Style(s.Of(slot, s.Radius(5),
+					s.Cursor(s.CursorPointer), s.Hover(s.Background(colOverlaySubtle)))).
+					OnClick(func() { collapsed.Set(!collapsed.Peek()) }).Children(func() {
+					ui.Icon(func() *ui.SVG {
+						if collapsed.Get() {
+							return iconChevronRightSVG
+						}
+						return iconChevronDownSVG
+					}).Style(s.Of(s.Width(16), s.Height(16), s.FontSize(16), s.TextColor(colTextMuted)))
+				})
+			} else {
+				ui.Box().Style(slot)
+			}
 		}
 		ui.Icon(func() *ui.SVG { return svgByName("folder") }).Style(s.Of(s.Width(14), s.Height(14), s.FontSize(14),
 			s.Dynamic(func() s.Attr {
@@ -224,7 +233,21 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 				}
 				return s.TextColor(colText)
 			})))
-		ui.Text("(" + strconv.Itoa(n.ServerCount) + ")").Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
+		ui.Box().Style(s.Of(s.MinWidth(23), s.Height(18), s.Shrink(0), s.Padding(0, 6),
+			s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+				if isSelected() {
+					return s.Background(colAccentSoft)
+				}
+				return s.Background(colMuted)
+			}))).Children(func() {
+			ui.Text(strconv.Itoa(n.ServerCount)).Style(s.Of(s.FontSize(11), s.FontWeight(s.Semibold),
+				s.NoWrap(true), s.Dynamic(func() s.Attr {
+					if isSelected() {
+						return s.TextColor(drawerGreen)
+					}
+					return s.TextColor(colTextMuted)
+				})))
+		})
 	})
 	if n.ID != 0 && a.GroupFilter.Peek() == n.ID {
 		row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})

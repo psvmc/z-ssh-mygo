@@ -2,6 +2,7 @@ package appui
 
 import (
 	"fmt"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"path"
@@ -87,16 +88,18 @@ func taskCard(task *fileTask) {
 			requested := stopping.Get()
 			label, kind := task.state(p, finished)
 			palette := buttonColors[kind]
-			glyph := "upload"
+			glyph, tint, bg := iconUploadSVG, colAccentHover, colAccentSoft
 			if task.name == "下载" {
-				glyph = "download"
+				glyph, tint, bg = iconDownloadSVG, colInfoText, colInfoSoft
 			}
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(9))).Children(func() {
-				icon(glyph, 17, colTextMuted)
+				ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(bg)).Children(func() { drawerGlyph(glyph, 16, tint) })
 				ui.Text(task.name).Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colText)))
 				dlgTag(label, palette.text, palette.fill)
 				ui.Spacer()
-				ui.Text(fmt.Sprintf("已处理 %d / %d 项", p.processed, task.total)).Style(subtleSt)
+				if task.total > 0 {
+					ui.Text(fmt.Sprintf("%d%%", 100*p.processed/task.total)).Style(s.FontWeight(s.Semibold), s.TextColor(colText), s.FontSize(14))
+				}
 				if !finished {
 					ui.Spinner().Label("任务处理中").Style(s.TextColor(palette.text))
 					if !requested && p.processed+1 < task.total {
@@ -118,13 +121,18 @@ func taskCard(task *fileTask) {
 				segment(p.failed, colDangerText)
 			})
 			if !finished {
-				if p.current != "" {
-					dir, name := path.Split(strings.ReplaceAll(p.current, "\\", "/"))
-					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Tooltip(p.current).Children(func() {
-						ui.Text(name).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.MaxWidth(s.Percent(55)), s.SingleLine(true)))
-						ui.Text(dir).Style(s.Of(subtleSt, s.Grow(1), s.MinWidth(0), s.SingleLine(true)))
-					})
-				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+					if task.total > 0 {
+						ui.Text(fmt.Sprintf("已处理 %d / %d 项", p.processed, task.total)).Style(subtleSt, s.Shrink(0))
+					}
+					if p.current != "" {
+						dir, name := path.Split(strings.ReplaceAll(p.current, "\\", "/"))
+						ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Width(s.Auto), s.MinWidth(0), s.Grow(1))).Tooltip(p.current).Children(func() {
+							ui.Text(name).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.MaxWidth(s.Percent(55)), s.SingleLine(true)))
+							ui.Text(dir).Style(s.Of(subtleSt, s.Grow(1), s.MinWidth(0), s.SingleLine(true)))
+						})
+					}
+				})
 				return
 			}
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
@@ -154,31 +162,55 @@ func taskCard(task *fileTask) {
 }
 
 func (t *TerminalTab) taskDialog() {
-	dialogFrameContract(dialogFrameOpts{
-		open: t.TaskOpen, width: pxW(760), height: 76, bodyPad: 16,
-		header: func() {
+	dialogWithClose(t.TaskOpen, func(panel ui.Element) {
+		panel.Label("文件任务窗口").Style(compactPanelStyle(640), s.MaxHeight(s.Percent(86)))
+		ui.Row().Style(dialogHeaderSt, s.Justify(s.Start), s.Gap(10)).Children(func() {
+			drawerGlyph(iconOperationSVG, 18, colAccentHover)
 			ui.Text("任务").Style(titleSt)
 			ui.Dynamic(func() {
-				active := 0
-				for _, task := range t.Tasks.Get() {
+				tasks := t.Tasks.Get()
+				if len(tasks) == 0 {
+					return
+				}
+				active, failed := 0, 0
+				for _, task := range tasks {
 					if !task.finished.Get() {
 						active++
+					} else if task.progress.Get().failed > 0 {
+						failed++
 					}
 				}
 				if active > 0 {
 					dlgTag(fmt.Sprintf("%d 项进行中", active), colInfoText, colInfoSoft)
 				}
+				if failed > 0 {
+					dlgTag(fmt.Sprintf("%d 项含失败记录", failed), colDangerText, colDangerSoft)
+				}
+				if done := len(tasks) - active - failed; done > 0 {
+					dlgTag(fmt.Sprintf("%d 项已结束", done), colTextMuted, colMuted)
+				}
 			})
-		},
-		body: func() {
-			moduleActions(func() {
-				ui.Dynamic(func() {
+		})
+		ui.Show(func() bool { return len(t.Tasks.Get()) == 0 }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(40, 16), s.Gap(9), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(48), s.Height(48), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colAccentSoft)).Children(func() { drawerGlyph(iconFolderOpenSVG, 26, colAccentHover) })
+				ui.Text("暂无文件任务").Style(titleSt)
+				ui.Text("上传和批量下载的进度会显示在这里").Style(subtleSt)
+			})
+		}, func() {
+			ui.Column().Style(dialogBodySt, s.Padding(14), s.Gap(10), s.Background(colSidebar)).Children(func() {
+				ui.For(t.Tasks, func(task *fileTask) *fileTask { return task }, taskCard)
+			})
+			formFooter(func() {
+				ui.Show(func() bool {
 					for _, task := range t.Tasks.Get() {
 						if !task.finished.Get() {
-							ui.Text("关闭弹窗后，任务会继续执行").Style(subtleSt)
-							break
+							return true
 						}
 					}
+					return false
+				}, func() {
+					ui.Text("关闭窗口后任务仍会继续").Style(subtleSt, s.MinWidth(0), s.SingleLine(true))
 				})
 				ui.Spacer()
 				dlgDefaultButton("清除已完成", func() {
@@ -198,48 +230,69 @@ func (t *TerminalTab) taskDialog() {
 					return true
 				})
 			})
-			ui.Dynamic(func() {
-				tasks := t.Tasks.Get()
-				if len(tasks) == 0 {
-					ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12))).Children(func() {
-						icon("folder-open", 36, colTextMuted)
-						ui.Text("暂无文件任务").Style(titleSt)
-						ui.Text("上传和批量下载的进度会显示在这里").Style(subtleSt)
-					})
-					return
-				}
-				for _, task := range tasks {
-					taskCard(task)
-				}
-			})
-		},
+		})
 	})
 }
+
+var fileMenuIcons = func() map[*ui.SVG]ui.MenuIcon {
+	icons := make(map[*ui.SVG]ui.MenuIcon)
+	for _, svg := range []*ui.SVG{iconFolderOpenSVG, iconEditSVG, iconDownloadSVG, iconLinkSVG, iconCopySVG, iconDocumentSVG, iconLockSVG, iconBoxSVG, iconDeleteSVG} {
+		if icon, err := mygo.NewMenuIconSVG(svg, true); err == nil {
+			icons[svg] = icon
+		}
+	}
+	return icons
+}()
 
 func (t *TerminalTab) fileMenu(a *App, f FileItem) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		styleMenu(m)
-		item := func(label string, fn func()) *ui.MenuItem {
-			return m.Item(label).OnClick(func() { t.Selected.Set(f.Key()); fn() })
+		m.ItemStyle(s.MinHeight(28), s.Padding(3, 9))
+		m.SeparatorStyle(s.Margin(3, 7))
+		selectFile := func(fn func()) func() {
+			return func() { t.Selected.Set(f.Key()); fn() }
+		}
+		action := func(id string) func() {
+			return selectFile(func() { t.fileAction(a, id) })
+		}
+		dialog := func(id string) func() {
+			return selectFile(func() { t.openFileDialog(a, id) })
 		}
 		if f.IsDir {
-			item("进入", func() { t.Path.Set(f.Path); t.refreshFiles(a) })
+			m.Item("进入").Icon(fileMenuIcons[iconFolderOpenSVG]).OnClick(selectFile(func() { t.Path.Set(f.Path); t.refreshFiles(a) }))
 		} else {
-			item("编辑", func() { t.fileAction(a, "edit") })
+			m.Item("编辑").Icon(fileMenuIcons[iconEditSVG]).OnClick(action("edit"))
 		}
-		item("复制路径", func() { ui.Current().WriteClipboard(f.Path) })
-		item("创建副本", func() { t.fileAction(a, "copy") })
-		item("重命名", func() { t.openFileDialog(a, "rename") })
-		item("修改权限", func() { t.openFileDialog(a, "chmod") })
-		item("创建软链接", func() { t.openFileDialog(a, "symlink") })
+		m.Item("下载").Icon(fileMenuIcons[iconDownloadSVG]).OnClick(action("download"))
+		m.Item("复制路径").Icon(fileMenuIcons[iconLinkSVG]).Content(func(ui.MenuItemContent) {
+			// 菜单构建回调仅用于生成配置，行内容才与弹出层同时挂载和销毁。
+			key := f.Key()
+			t.fileHighlight.Set(key)
+			ui.OnCleanup(func() {
+				if t.fileHighlight.Peek() == key {
+					t.fileHighlight.Set("")
+				}
+			})
+			ui.Text("复制路径").Style(s.SingleLine(true))
+		}).OnClick(selectFile(func() { ui.Current().WriteClipboard(f.Path) }))
 		m.Separator()
-		item("压缩为 ZIP", func() { t.fileAction(a, "zip") })
-		item("压缩为 tar.gz", func() { t.fileAction(a, "tar.gz") })
-		if !f.IsDir {
-			item("解压", func() { t.fileAction(a, "extract") })
+		m.Item("重命名").Icon(fileMenuIcons[iconDocumentSVG]).OnClick(dialog("rename"))
+		m.Item("创建副本").Icon(fileMenuIcons[iconCopySVG]).OnClick(action("copy"))
+		m.Item("修改权限").Icon(fileMenuIcons[iconLockSVG]).OnClick(dialog("chmod"))
+		label := "压缩与解压"
+		if f.IsDir {
+			label = "压缩"
 		}
-		item("下载", func() { t.fileAction(a, "download") })
-		item("删除", func() { t.openFileDialog(a, "delete") }).Danger()
+		m.Submenu(label, func(sub *ui.Menu) {
+			sub.Item("压缩为 ZIP").OnClick(action("zip"))
+			sub.Item("压缩为 tar.gz").OnClick(action("tar.gz"))
+			if !f.IsDir {
+				sub.Separator()
+				sub.Item("解压").OnClick(action("extract"))
+			}
+		}).Icon(fileMenuIcons[iconBoxSVG])
+		m.Separator()
+		m.Item("删除").Icon(fileMenuIcons[iconDeleteSVG]).Danger().OnClick(dialog("delete"))
 	}
 }
 
@@ -371,11 +424,7 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 						checked.Set(next)
 					}).Children(func() {
 						checkBoxBox(func() bool { return checked.Get()[f.Path] }, func() bool { return false })
-						if f.IsDir {
-							icon("folder-open", 15, colAccentHover)
-						} else {
-							icon("document", 15, colTextMuted)
-						}
+						remoteFileIcon(f)
 						nameColor := colText
 						if f.IsDir {
 							nameColor = colAccentHover
@@ -406,4 +455,5 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 		}
 		btn.Disabled(func() bool { return len(checked.Get()) == 0 || busy.Get() })
 	})
+	panel.Style(s.Width(660), s.Height(214+44*min(len(list), 9)), s.MaxHeight(s.Percent(86)))
 }

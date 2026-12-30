@@ -76,3 +76,51 @@ func TestDiskPartitionActions(t *testing.T) {
 		})
 	}
 }
+
+func TestPartitionMenuDismiss(t *testing.T) {
+	n := partitionNode{Name: "vdb1", Path: "/dev/vdb1", Kind: "partition", Parent: "vdb", PartNumber: "1", Size: "40G"}
+	chosen := ""
+	tt := ui.NewTester(func() {
+		dialogWithClose(ui.NewSignal(true), func(panel ui.Element) {
+			dialogFrameSwitchTool(panel, "磁盘分区", ui.NewSignal(1), []string{"标准分区", "LVM 分区"}, func() {
+				partitionTable([]partitionNode{n, {Name: "vdc", Path: "/dev/vdc", Kind: "disk", Size: "80G"}}, true, func(node partitionNode, k string) { chosen = node.Path + " " + k })
+			}, nil)
+		})
+	}, 900, 560)
+	defer tt.Close()
+	if err := tt.Click("操作"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if col, ok := tt.Find("挂载点"); !ok || col.W < 20 {
+		t.Fatal("mount column", col)
+	}
+	if !tt.HasExactText("扩容分区") || !tt.HasExactText("一键创建 LVM") {
+		t.Fatal(tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasExactText("创建物理卷") || chosen != "" {
+		t.Fatal(chosen, tt.Texts())
+	}
+	if err := tt.Click("操作"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("扩容分区"); err != nil || chosen != "/dev/vdb1 grow_partition" {
+		t.Fatal(err, chosen)
+	}
+	tt.Frame()
+	r, ok := tt.Find("/dev/vdc")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+
+	point := ui.Point{X: r.X + 5, Y: r.Y + r.H/2}
+	tt.ClickCount(point, 1)
+	tt.ClickCount(point, 2)
+	tt.Frame()
+	if chosen != "/dev/vdc details" {
+		t.Fatal("double click", chosen)
+	}
+}

@@ -165,6 +165,26 @@ func TestFilterAndExcelExport(t *testing.T) {
 		t.Fatal("credential interpreted as formula")
 	}
 }
+func TestLoginPromptRows(t *testing.T) {
+	const prompt = "[root@host ~]# "
+	stream := []byte("Last login: today\r\n\r\nWelcome\r\n\r\n" + prompt + "\r\n\x1b]0;root@host:~\x07\x1b[?2004h" + prompt)
+	for split := 0; split <= len(stream); split++ {
+		screen := newTermScreen(80, 24)
+		screen.Feed(stream[:split])
+		screen.Feed(stream[split:])
+		if screen.curLine != 5 || screen.curCol != len(prompt) {
+			t.Fatalf("split %d: cursor at (%d,%d)", split, screen.curLine, screen.curCol)
+		}
+		for _, row := range []int{4, 5} {
+			for col, ch := range prompt {
+				if screen.lines[row][col].r != ch {
+					t.Fatalf("split %d: prompt mismatch at (%d,%d)", split, row, col)
+				}
+			}
+		}
+	}
+}
+
 func TestTerminalTextAndResize(t *testing.T) {
 	screen := newTermScreen(80, 24)
 	data := []byte("中文A")

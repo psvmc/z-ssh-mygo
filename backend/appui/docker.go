@@ -85,15 +85,14 @@ func dockerPrune(a *App, sid string, load func()) {
 						return
 					}
 					load()
-					toolResult("清理结果", resp.Message+"\n"+resp.Output)
+					outputDialog(ui.NewSignal(true), "清理结果", resp.Message, resp.Output, 680, 540)
 				})
 			}()
 		})
 	})
 }
 func toolResult(title, text string) {
-	open := ui.NewSignal(true)
-	dialogFrame(open, title, pctW(96), 92, func() { ui.TextArea(ui.NewSignal(text)).Style(s.Of(s.Width(s.Fill), s.Grow(1))) }, nil)
+	outputDialog(ui.NewSignal(true), title, "", text, 720, 460)
 }
 func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 	sessionID := t.SessionID

@@ -111,7 +111,7 @@ func dockerFolder(a *App, sid, start string, choose func(string)) {
 	}()
 
 	dialogFrameContract(dialogFrameOpts{
-		open: open, title: "选择文件夹", width: pctW(60), height: 78, bodyPad: 12,
+		open: open, title: "选择文件夹", width: pxW(620), height: 86, limitHeight: 520, bodyPad: 12,
 		body: func() { b.view() },
 		actions: func() {
 			ui.Text(func() string {
@@ -238,9 +238,9 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 	}
 	search := func() { load(true) }
 
-	// composeRelativePath 参考 DockerComposePanel.vue
-	relative := func(full string) string {
-		rt := normRemoteDir(activeRoot.Get())
+	// composeRelativePath 参考 DockerComposePanel.vue；root 由调用方以快照传入，避免在构建期读信号。
+	relative := func(rt, full string) string {
+		rt = normRemoteDir(rt)
 		f := normRemoteDir(full)
 		if f == "" {
 			return ""
@@ -292,6 +292,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 		dlgTableWrap(func() {
 			ui.Dynamic(func() {
 				list := files.Get()
+				rootSnap := activeRoot.Get()
 				shown := filterComposeFiles(list, strings.TrimSpace(filter.Get()))
 				indexes := map[string]int{}
 				for i, f := range shown {
@@ -308,7 +309,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 					case 0:
 						ui.Text(strconv.Itoa(indexes[f.Path])).Style(subtleSt)
 					case 1:
-						ui.Text(relative(f.Path)).Style(s.Of(s.SingleLine(true), s.TextColor(colText),
+						ui.Text(relative(rootSnap, f.Path)).Style(s.Of(s.SingleLine(true), s.TextColor(colText),
 							s.Cursor(s.CursorPointer))).Tooltip(f.Path).OnPointer(func(e ui.PointerEvent) {
 							if e.Kind == ui.PointerPress && e.Button == 0 && e.Clicks == 2 {
 								go func() {

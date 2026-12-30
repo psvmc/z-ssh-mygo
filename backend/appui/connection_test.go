@@ -256,4 +256,39 @@ func checkMixedUpload(t *testing.T, a *App, tab *TerminalTab, show *ui.Tester) {
 	tab.Path.Set(target)
 	tab.listedDir = target
 	tab.TaskOpen.Set(false)
+
+	// 进入新目录后文件名筛选应被清空（参考 useRemoteFiles：remotePath 变化时重置 fileListFilter）。
+	tab.FileFilter.Set("index")
+	tab.Path.Set(dest)
+	tab.refreshFiles(a)
+	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); {
+		show.Frame()
+		if tab.listedDir == dest && tab.FileFilter.Peek() == "" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tab.listedDir != dest || tab.FileFilter.Peek() != "" {
+		t.Fatalf("filter should be cleared after entering %s: listed=%q filter=%q", dest, tab.listedDir, tab.FileFilter.Peek())
+	}
+	if len(tab.filteredFiles()) == 0 {
+		t.Fatal("files should show after clearing filter")
+	}
+	tab.Path.Set(target)
+	tab.listedDir = target
+	tab.refreshFiles(a)
+	// 同一目录刷新不应清空筛选
+	tab.FileFilter.Set("web")
+	tab.refreshFiles(a)
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+		show.Frame()
+		if tab.listedDir == target && tab.fileMessage.Peek() == "" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tab.FileFilter.Peek() != "web" {
+		t.Fatalf("same-dir refresh cleared filter: %q", tab.FileFilter.Peek())
+	}
+	tab.FileFilter.Set("")
 }

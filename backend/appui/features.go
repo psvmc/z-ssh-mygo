@@ -64,7 +64,7 @@ func registerFeatureDialogs(a *App) {
 // registerStatusDialog 复刻 ServerStatus：90vw 弹窗、刷新/共 N 台/在线/离线 chips + 状态表格。
 func registerStatusDialog(a *App) {
 	filter := ui.NewSignal("all")
-	dialogFrame(a.StatusDialog, "状态监控", pctW(90), 90, func() {
+	boundedDialog(a.StatusDialog, "状态监控", 1120, 700, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			dlgToolbar(func() {
 				dlgPrimaryButton("刷新状态", func() { a.refreshStatus() })
@@ -79,8 +79,8 @@ func registerStatusDialog(a *App) {
 			dlgTableWrap(func() {
 				cols := []ui.TableColumn{
 					{Title: "#", Width: 48},
-					{Title: "分组", Width: 0, MinWidth: 160},
-					{Title: "服务器名称", Width: 0, MinWidth: 180},
+					{Title: "分组", MinWidth: 115},
+					{Title: "服务器名称", MinWidth: 150},
 					{Title: "检测地址", Width: 180},
 					{Title: "状态", Width: 120, Align: s.Center},
 					{Title: "操作", Width: 100, Align: s.Center},
@@ -115,12 +115,12 @@ func registerStatusDialog(a *App) {
 							}()).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
 						case 2:
 							ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
-								ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+								ui.Text(v.Name).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)).Tooltip(v.Name)
 								copyChip(a, v.Name)
 							})
 						case 3:
-							ui.Text(v.Host + ":" + strconv.Itoa(v.Port)).Style(s.Of(s.FontSize(12), s.TextColor(colText),
-								s.Padding(2, 6), s.Radius(5), s.Background(colCodeBG), s.BorderWidth(1), s.BorderColor(colBorder)))
+							address := v.Host + ":" + strconv.Itoa(v.Port)
+							ui.Text(address).Style(s.FontSize(12), s.SingleLine(true), s.MinWidth(0), s.TextColor(colText), s.Padding(2, 6), s.Radius(5), s.Background(colCodeBG), s.BorderWidth(1), s.BorderColor(colBorder)).Tooltip(address)
 						case 4:
 							online := v.Status == "online"
 							fg, bg, label := colDangerText, colDangerSoft, "离线"
@@ -138,7 +138,7 @@ func registerStatusDialog(a *App) {
 								icon("refresh", 13, colTextMuted)
 							})
 						}
-					}).Label("服务器状态")
+					}).RowHeight(44).Label("服务器状态")
 				})
 			})
 		})
@@ -320,9 +320,14 @@ type statItem struct {
 	Remark   string `json:"remark"`
 }
 
-// serviceStatsDialog 复刻 ServiceStatsDialog：80% 宽，ServiceStatsPanel 布局（工具栏 + 表格 + 复制按钮）。
+func statsHeight(n int) int { return 340 + 40*min(max(0, n-3), 9) }
 func serviceStatsDialog(a *App) {
-	dialogFrame(a.StatsDialog, "服务统计", pctW(96), 92, func() { serviceStatsPanel(a, false) }, nil)
+	dialogWithClose(a.StatsDialog, func(panel ui.Element) {
+		items := ui.NewSignalFunc([]statItem{}, nil)
+		panel.Style(compactPanelStyle(1060), s.Dynamic(func() s.Attr { return s.Height(statsHeight(len(items.Get()))) }))
+		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("服务统计").Style(titleSt) })
+		ui.Column().Style(dialogBodySt, s.Padding(16)).Children(func() { serviceStatsPanel(a, false, items) })
+	})
 }
 
 func (a *App) statsView() {
@@ -330,11 +335,11 @@ func (a *App) statsView() {
 	applyTheme(ui.Current(), a.Settings.Peek().AppTheme)
 	ui.Column().Style(rootCol).Children(func() {
 		a.windowTitle("服务统计", a.statsTarget.ServerName)
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16), s.Background(colSurface))).Children(func() { serviceStatsPanel(a, true) })
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16), s.Background(colSurface))).Children(func() { serviceStatsPanel(a, true, ui.NewSignalFunc([]statItem{}, nil)) })
 	})
 }
 
-func serviceStatsPanel(a *App, standalone bool) {
+func serviceStatsPanel(a *App, standalone bool, items *ui.Signal[[]statItem]) {
 	formOpen := ui.NewSignal(false)
 	formName := ui.NewSignal("")
 	formHost := ui.NewSignal("")
@@ -343,7 +348,7 @@ func serviceStatsPanel(a *App, standalone bool) {
 	formPass := ui.NewSignal("")
 	formRemark := ui.NewSignal("")
 
-	items := ui.NewSignalFunc([]statItem{}, nil)
+	firstLoad := true
 	cell := func(value string) {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(4))).Children(func() {
 			if value == "" {
@@ -381,7 +386,16 @@ func serviceStatsPanel(a *App, standalone bool) {
 				a.postError(err)
 				return
 			}
-			a.schedule(func() { items.Set(resp.Data) })
+			a.schedule(func() {
+				items.Set(resp.Data)
+				if firstLoad && standalone && a.win != nil && !a.win.IsDestroyed() && !a.win.IsMaximized() {
+					if w, h := a.win.Size(); w == 1060 && h == 480 {
+						a.win.SetSize(w, statsHeight(len(resp.Data)))
+						a.win.Center()
+					}
+				}
+				firstLoad = false
+			})
 		}()
 	}
 	if a.statsTarget != nil {
@@ -423,10 +437,10 @@ func serviceStatsPanel(a *App, standalone bool) {
 				}
 				cols := []ui.TableColumn{
 					{Title: "服务名", Width: 0, MinWidth: 120},
-					{Title: "HOST", Width: 0, MinWidth: 140},
-					{Title: "端口", Width: 110, Align: s.Center},
+					{Title: "HOST", MinWidth: 116},
+					{Title: "端口", Width: 86, Align: s.Center},
 					{Title: "用户名", Width: 0, MinWidth: 100},
-					{Title: "密码", Width: 0, MinWidth: 150},
+					{Title: "密码", MinWidth: 122},
 					{Title: "备注", MinWidth: 100},
 					{Title: "操作", Width: 120, Align: s.Center},
 				}
@@ -461,13 +475,13 @@ func serviceStatsPanel(a *App, standalone bool) {
 							})
 						})
 					}
-				}).Label("服务统计列表")
+				}).RowHeight(40).Label("服务统计列表")
 			})
 		})
 	})
 	// 添加服务表单
 	dialogWithClose(formOpen, func(panel ui.Element) {
-		panel.Style(toolDialogPanelStyle())
+		panel.Style(compactPanelStyle(540))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
 			s.Justify(s.SpaceBetween), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 			ui.Text(func() string {

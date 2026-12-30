@@ -1,9 +1,11 @@
 package appui
 
 import (
-	"github.com/egoist/mygo/ui"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestFileTaskDialog(t *testing.T) {
@@ -13,6 +15,7 @@ func TestFileTaskDialog(t *testing.T) {
 	tab.Tasks.Set([]*fileTask{active, failed})
 	tab.TaskOpen.Set(true)
 	tt := ui.NewTester(tab.taskDialog, 900, 560)
+	defer tt.Close()
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {
@@ -50,5 +53,85 @@ func TestFileTaskDialog(t *testing.T) {
 	click("清除已完成")
 	if !tt.HasExactText("暂无文件任务") {
 		t.Fatal(tt.Texts())
+	}
+}
+
+func TestFileTaskSizing(t *testing.T) {
+	tab := newTerminalTab("tab", 1, "demo", "", "/", nil)
+	tab.TaskOpen.Set(true)
+	tt := ui.NewTester(tab.taskDialog, 820, 570)
+	defer tt.Close()
+	var tasks []*fileTask
+	for i := 0; i <= 9; i++ {
+		tab.Tasks.Set(tasks)
+		tt.Frame()
+		tt.Frame()
+		box, ok := tt.Find("文件任务窗口")
+		if !ok || box.W != 640 || box.H > 490 || (i <= 1 && box.H > 300) || box.H < 180 {
+			t.Fatal(i, box)
+		}
+		if i > 0 {
+			if btn, ok := tt.Find("清除已完成"); !ok || btn.Y+btn.H > box.Y+box.H {
+				t.Fatal(i, box, btn)
+			}
+		}
+		tasks = append(tasks, &fileTask{name: "下载", total: 12, progress: ui.NewSignal(taskProgress{processed: 5, current: "/home/releases/compose/docker-compose.yml"}), finished: ui.NewSignal(false)})
+	}
+}
+
+func TestUploadDialogWidthAfterClear(t *testing.T) {
+	for _, width := range []float32{900, 560} {
+		tab := newTerminalTab("tab", 1, "demo", "", "/", nil)
+		task := &fileTask{name: "上传", total: 1, progress: ui.NewSignal(taskProgress{current: "demo.zip"}), finished: ui.NewSignal(false)}
+		tab.Tasks.Set([]*fileTask{task})
+		tab.TaskOpen.Set(true)
+		tt := ui.NewTester(tab.taskDialog, width, 560)
+		defer tt.Close()
+		initial, ok := tt.Find("文件任务窗口")
+		if !ok || initial.W > width {
+			t.Fatal(initial)
+		}
+		task.progress.Set(taskProgress{processed: 1})
+		task.finished.Set(true)
+		tt.Frame()
+		if err := tt.Click("清除已完成"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		empty, ok := tt.Find("文件任务窗口")
+		if !ok || !tt.HasExactText("暂无文件任务") || empty.W != initial.W || empty.X != initial.X {
+			t.Fatalf("upload %v, empty %v", initial, empty)
+		}
+	}
+}
+
+func TestBatchFileDialogSizing(t *testing.T) {
+	a := newTestApp(t)
+	for _, id := range []string{"file-batch-download", "file-batch-delete"} {
+		for _, n := range []int{0, 1, 16} {
+			tab := newTerminalTab("tab", 1, "demo", "", "/", nil)
+			files := make([]FileItem, n)
+			for i := range files {
+				files[i] = FileItem{Name: fmt.Sprintf("选项%d", i), Path: fmt.Sprintf("/opt/%d", i)}
+			}
+			tab.Files.Set(files)
+			tt := ui.NewTester(func() {
+				ui.Dialog(ui.NewSignal(true), func(panel ui.Element) { panel.Label("批量操作窗口"); tab.batchDialog(a, id, panel) })
+			}, 640, 480)
+			tt.Frame()
+			box, ok := tt.Find("批量操作窗口")
+			if !ok || box.W > 640 || box.H > 445 || n < 2 && box.H > 300 {
+				t.Fatal(box)
+			}
+			if btn, ok := tt.Find("取消"); !ok || btn.Y+btn.H > box.Y+box.H {
+				t.Fatal(id, n, box, btn, tt.Texts())
+			}
+			if n == 1 {
+				if row, ok := tt.Find("选项0"); !ok || row.Y+row.H > box.Y+box.H-50 {
+					t.Fatal(id, n, box, row)
+				}
+			}
+			tt.Close()
+		}
 	}
 }

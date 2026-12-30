@@ -21,14 +21,15 @@ func (w dlgWidth) attr() s.Attr {
 }
 
 type dialogFrameOpts struct {
-	open    *ui.Signal[bool]
-	title   string
-	width   dlgWidth
-	height  float32 // 占窗口高度百分比；0 表示跟随内容
-	header  func()
-	body    func()
-	actions func()
-	bodyPad float32
+	open        *ui.Signal[bool]
+	title       string
+	width       dlgWidth
+	height      float32 // 占窗口高度百分比；0 表示跟随内容
+	header      func()
+	body        func()
+	actions     func()
+	bodyPad     float32
+	limitHeight float32 // 大屏下的最大高度，单位为逻辑像素
 	// stretchBody 为 true 时内容区不滚动，由内容自己撑满（如左右分栏面板）。
 	stretchBody bool
 }
@@ -40,6 +41,11 @@ func dialogFrameContract(o dialogFrameOpts) {
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG}))
 		if o.height > 0 {
 			st = s.Of(st, s.Height(s.Percent(o.height)))
+			if o.limitHeight > 0 {
+				st = s.Of(st, s.MaxHeight(o.limitHeight))
+			}
+		} else {
+			st = s.Of(st, s.MaxHeight(s.Percent(92)))
 		}
 		panel.Style(st)
 
@@ -71,6 +77,10 @@ func dialogFrameContract(o dialogFrameOpts) {
 // dialogFrame 普通标题弹窗。
 func dialogFrame(open *ui.Signal[bool], title string, width dlgWidth, height float32, body func(), actions func()) {
 	dialogFrameContract(dialogFrameOpts{open: open, title: title, width: width, height: height, body: body, actions: actions})
+}
+
+func boundedDialog(open *ui.Signal[bool], title string, width, height float32, body, actions func()) {
+	dialogFrameContract(dialogFrameOpts{open: open, title: title, width: pxW(width), height: 88, limitHeight: height, bodyPad: 16, body: body, actions: actions})
 }
 
 // dialogFrameSwitch 参考 dialog-switch-header：标题固定在左，居中放分段标签。
@@ -143,6 +153,9 @@ func dlgSearchInput(value *ui.Signal[string], placeholder string, width float32)
 		icon("search", 14, colTextMuted)
 		ui.TextInput(value).Placeholder(placeholder).
 			Style(s.Of(s.Grow(1), s.MinWidth(0), s.BorderWidth(0), s.Background(s.Transparent), s.Padding(0)))
+		ui.Show(func() bool { return value.Get() != "" }, func() {
+			ui.ButtonBase().Label("清空搜索").Tooltip("清空搜索").Style(s.Width(18), s.Height(18), s.Radius(9), s.Cursor(s.CursorPointer), s.Hover(s.Background(colMuted))).OnClick(func() { value.Set("") }).Children(func() { drawerGlyph(iconCloseSVG, 12, colTextMuted) })
+		})
 	})
 }
 

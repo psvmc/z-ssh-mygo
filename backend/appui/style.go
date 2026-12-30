@@ -8,53 +8,82 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 与参考项目 global.css / theme.css 完全一致的颜色令牌（亮色 / 暗色）。
+// 暗色主题统一使用石板灰与低饱和青绿，原生控件、终端和设置预览共用。
 var (
-	colBG           = s.LightDark(s.Hex("#eef1f6"), s.Hex("#09090b"))
-	colSurface      = s.LightDark(s.Hex("#ffffff"), s.Hex("#18181b"))
-	colElevated     = s.LightDark(s.Hex("#ffffff"), s.Hex("#27272a"))
-	colSidebar      = s.LightDark(s.Hex("#f8fafc"), s.Hex("#141416"))
-	colSidebarHover = s.LightDark(s.Hex("#f1f5f9"), s.Hex("#3f3f46"))
-	colHeader       = s.LightDark(s.Hex("#ffffff"), s.Hex("#18181b"))
-	colMuted        = s.LightDark(s.Hex("#f1f5f9"), s.Hex("#27272a"))
-	colCodeBG       = s.LightDark(s.Hex("#f1f5f9"), s.Hex("#27272a"))
-	colStripe       = s.LightDark(s.Hex("#fafbfc"), s.Hex("#1c1c1f"))
-	colTableHover   = s.LightDark(s.Hex("#f1f5f9"), s.Hex("#27272a"))
-	colPanelGradEnd = s.LightDark(s.Hex("#f8fafc"), s.Hex("#1c1c1f"))
+	nightSidebar     = s.Hex("#20262e")
+	nightHover       = s.Hex("#38434e")
+	nightBG          = s.Hex("#1b2027")
+	nightPanel       = s.Hex("#252c34")
+	nightField       = s.Hex("#303943")
+	nightPressed     = s.Hex("#404c59")
+	nightText        = s.Hex("#d3d9df")
+	nightMuted       = s.Hex("#a4b1bf")
+	nightAccent      = s.Hex("#73bdab")
+	nightAccentHover = s.Hex("#91cfbc")
+	nightOnAccent    = s.Hex("#102d27")
+	nightWarning     = s.Hex("#e4bd83")
+	nightDanger      = s.Hex("#efa19c")
+	nightInfo        = s.Hex("#9bbfe2")
+	nightTerminal    = s.Hex("#1e242b")
+)
 
-	colAccent      = s.LightDark(s.Hex("#22c55e"), s.Hex("#34d399"))
-	colAccentHover = s.LightDark(s.Hex("#16a34a"), s.Hex("#6ee7b7"))
-	colAccentSoft  = s.LightDark(s.RGBA(34, 197, 94, 0.12), s.RGBA(52, 211, 153, 0.14))
-	colAccentWhite = s.Hex("#ffffff")
+// 亮色与暗色语义色。
+var (
+	colBG           = s.LightDark(s.Hex("#eef1f6"), nightBG)
+	colSurface      = s.LightDark(s.Hex("#ffffff"), nightPanel)
+	colElevated     = s.LightDark(s.Hex("#ffffff"), nightField)
+	colSidebar      = s.LightDark(s.Hex("#f8fafc"), nightSidebar)
+	colSidebarHover = s.LightDark(s.Hex("#f1f5f9"), nightPressed)
+	colHeader       = s.LightDark(s.Hex("#ffffff"), nightPanel)
+	colMuted        = s.LightDark(s.Hex("#f1f5f9"), nightField)
+	colCodeBG       = s.LightDark(s.Hex("#f1f5f9"), nightField)
+	colStripe       = s.LightDark(s.Hex("#fafbfc"), s.Hex("#283039"))
+	colTableHover   = s.LightDark(s.Hex("#f1f5f9"), nightField)
+	colPanelGradEnd = s.LightDark(s.Hex("#f8fafc"), s.Hex("#283039"))
 
-	colText       = s.LightDark(s.Hex("#1e293b"), s.Hex("#fafafa"))
-	colTextMuted  = s.LightDark(s.Hex("#64748b"), s.Hex("#a1a1aa"))
-	colBorder     = s.LightDark(s.Hex("#e2e8f0"), s.RGBA(255, 255, 255, 0.1))
-	colTermBorder = s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(255, 255, 255, 0.1))
+	colAccent      = s.LightDark(s.Hex("#22c55e"), nightAccent)
+	colAccentHover = s.LightDark(s.Hex("#16a34a"), nightAccentHover)
+	colAccentSoft  = s.LightDark(s.RGBA(34, 197, 94, 0.12), nightAccent.Alpha(0.14))
+	// colAccentWhite 为落在主色实心背景上的前景色：暗色主色偏亮，改用深色字保证对比度。
+	colAccentWhite = s.LightDark(s.Hex("#ffffff"), nightOnAccent)
 
-	colInfoSoft   = s.LightDark(s.RGBA(59, 130, 246, 0.12), s.RGBA(96, 165, 250, 0.14))
-	colInfoBorder = s.LightDark(s.RGBA(59, 130, 246, 0.28), s.RGBA(96, 165, 250, 0.3))
-	colInfoText   = s.LightDark(s.Hex("#1d4ed8"), s.Hex("#93c5fd"))
-	colInfoHover  = s.LightDark(s.Hex("#eff6ff"), s.RGBA(59, 130, 246, 0.18))
+	// 表单控件（输入框、搜索框、下拉框）在暗色下用更浅一档的面板色，避免与弹窗底色融为一体。
+	colField       = s.LightDark(s.Hex("#ffffff"), nightField)
+	colFieldHover  = s.LightDark(s.Hex("#f8fafc"), nightHover)
+	colFieldBorder = s.LightDark(s.RGBA(15, 23, 42, 0.1), s.RGBA(204, 219, 231, 0.1))
 
-	colDangerText  = s.LightDark(s.Hex("#dc2626"), s.Hex("#fca5a5"))
-	colDangerSoft  = s.LightDark(s.Hex("#fef2f2"), s.RGBA(248, 113, 113, 0.14))
-	colDangerHover = s.LightDark(s.Hex("#fef2f2"), s.RGBA(248, 113, 113, 0.18))
-	colWarningSoft = s.LightDark(s.Hex("#fffbeb"), s.RGBA(251, 191, 36, 0.12))
-	colWarningText = s.LightDark(s.Hex("#d97706"), s.Hex("#fcd34d"))
-	colPurpleSoft  = s.LightDark(s.Hex("#f5f3ff"), s.RGBA(167, 139, 250, 0.14))
-	colPurpleText  = s.LightDark(s.Hex("#7c3aed"), s.Hex("#c4b5fd"))
+	colDangerSolid = s.LightDark(s.Hex("#dc2626"), s.Hex("#b91c1c"))
 
-	colTermScreenBG  = s.LightDark(s.Hex("#f4f6f9"), s.Hex("#1a1a20"))
-	colTermScreenBrd = s.LightDark(s.RGBA(34, 197, 94, 0.28), s.RGBA(52, 211, 153, 0.28))
-	colTerminalPane  = s.LightDark(s.Hex("#eef1f6"), s.Hex("#0c0c0e"))
-	colDropOverlay   = s.LightDark(s.RGBA(255, 255, 255, 0.92), s.RGBA(9, 9, 11, 0.88))
-	colShadow        = s.LightDark(s.RGBA(15, 23, 42, 0.06), s.RGBA(0, 0, 0, 0.45))
-	colShadowLG      = s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(0, 0, 0, 0.55))
-	colStatusOK      = s.Hex("#50a14f")
-	colStatusWarn    = s.Hex("#c18401")
-	colStatusErr     = s.Hex("#e45649")
-	colOverlaySubtle = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.08))
+	colText      = s.LightDark(s.Hex("#1e293b"), nightText)
+	colTextMuted = s.LightDark(s.Hex("#64748b"), nightMuted)
+	// 边线统一使用更淡的描边色，视觉上更细、更轻；MyGo 的边框绘制最小为 1 物理像素，无法再窄。
+	colBorder     = s.LightDark(s.RGBA(15, 23, 42, 0.08), s.RGBA(204, 219, 231, 0.07))
+	colTermBorder = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(204, 219, 231, 0.07))
+
+	colInfoSoft   = s.LightDark(s.RGBA(59, 130, 246, 0.12), s.RGBA(143, 183, 220, 0.14))
+	colInfoBorder = s.LightDark(s.RGBA(59, 130, 246, 0.28), s.RGBA(143, 183, 220, 0.3))
+	colInfoText   = s.LightDark(s.Hex("#1d4ed8"), nightInfo)
+	colInfoHover  = s.LightDark(s.Hex("#eff6ff"), nightInfo.Alpha(.18))
+
+	colDangerText  = s.LightDark(s.Hex("#dc2626"), nightDanger)
+	colDangerSoft  = s.LightDark(s.Hex("#fef2f2"), s.RGBA(231, 143, 137, 0.14))
+	colDangerHover = s.LightDark(s.Hex("#fef2f2"), s.RGBA(231, 143, 137, 0.18))
+	colWarningSoft = s.LightDark(s.Hex("#fffbeb"), s.RGBA(221, 177, 114, 0.12))
+	colWarningText = s.LightDark(s.Hex("#d97706"), nightWarning)
+	colPurpleSoft  = s.LightDark(s.Hex("#f5f3ff"), s.RGBA(179, 157, 220, 0.14))
+	colPurpleText  = s.LightDark(s.Hex("#7c3aed"), s.Hex("#bcaedf"))
+
+	colTermScreenBG  = s.LightDark(s.Hex("#f4f6f9"), nightTerminal)
+	colTermScreenBrd = s.LightDark(s.RGBA(34, 197, 94, 0.28), nightAccent.Alpha(0.28))
+	colTerminalPane  = s.LightDark(s.Hex("#eef1f6"), nightBG)
+	colDropOverlay   = s.LightDark(s.RGBA(255, 255, 255, 0.92), s.RGBA(27, 32, 39, 0.88))
+	colShadow        = s.LightDark(s.RGBA(15, 23, 42, 0.06), s.RGBA(7, 12, 18, 0.32))
+	colShadowLG      = s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(7, 12, 18, 0.44))
+	// 终端连接状态点：暗色背景上提亮，保证可辨识。
+	colStatusOK      = s.LightDark(s.Hex("#50a14f"), s.Hex("#84c5a3"))
+	colStatusWarn    = s.LightDark(s.Hex("#c18401"), s.Hex("#e1b578"))
+	colStatusErr     = s.LightDark(s.Hex("#e45649"), s.Hex("#e58d8a"))
+	colOverlaySubtle = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(204, 219, 231, 0.08))
 )
 
 // 兼容别名。
@@ -114,25 +143,11 @@ var (
 )
 
 // applyTheme 按参考项目偏好（light / dark）配置 MyGo 主题；所有控件由 GPU 绘制。
+// 亮暗两套主题的控件表面色分别设置：暗色下输入框与默认按钮使用比弹窗底色更浅的面板色，
+// 主色上的文字用深色保证对比度。
 func applyTheme(c *ui.Context, appTheme string) {
 	light, dark := ui.LightTheme(), ui.DarkTheme()
 	for _, t := range []*ui.Theme{light, dark} {
-		t.Background = colBG
-		t.Surface = colSurface
-		t.SurfaceHover = colTableHover
-		t.SurfacePressed = colSidebarHover
-		t.Border = colBorder
-		t.Text = colText
-		t.TextMuted = colTextMuted
-		t.Accent = colAccent
-		t.AccentHover = colAccentHover
-		t.AccentPressed = colAccentHover
-		t.AccentText = colAccentWhite
-		t.Selection = colAccentSoft
-		t.Focus = colAccentHover
-		t.Success = colAccent
-		t.Warning = colWarningText
-		t.Danger = colDangerText
 		t.Font = "Microsoft YaHei, Segoe UI, system-ui, sans-serif"
 		t.FontSize = 13
 		t.Radius = 7
@@ -140,6 +155,50 @@ func applyTheme(c *ui.Context, appTheme string) {
 		t.FocusRingWidth = 2
 		t.FocusRingOffset = 1
 	}
+	// 亮色
+	light.Dark = false
+	light.Background = s.Hex("#eef1f6")
+	light.Surface = s.Hex("#ffffff")
+	light.SurfaceHover = s.Hex("#f1f5f9")
+	light.SurfacePressed = s.Hex("#e2e8f0")
+	light.Border = s.RGBA(15, 23, 42, 0.09)
+	light.BorderStrong = s.RGBA(15, 23, 42, 0.18)
+	light.Text = s.Hex("#1e293b")
+	light.TextMuted = s.Hex("#64748b")
+	light.Accent = s.Hex("#22c55e")
+	light.AccentHover = s.Hex("#16a34a")
+	light.AccentPressed = s.Hex("#16a34a")
+	light.AccentText = s.Hex("#ffffff")
+	light.Selection = s.RGBA(34, 197, 94, 0.25)
+	light.Focus = s.RGBA(34, 197, 94, 0.55)
+	light.Success = s.Hex("#22c55e")
+	light.Warning = s.Hex("#d97706")
+	light.Danger = s.Hex("#dc2626")
+	light.Scrollbar = s.RGBA(0, 0, 0, 0.3)
+	light.Inverse = s.Hex("#1e293b")
+	light.InverseText = s.Hex("#ffffff")
+	// 暗色
+	dark.Dark = true
+	dark.Background = nightBG
+	dark.Surface = nightField
+	dark.SurfaceHover = nightHover
+	dark.SurfacePressed = nightPressed
+	dark.Border = s.RGBA(204, 219, 231, 0.09)
+	dark.BorderStrong = s.RGBA(204, 219, 231, 0.18)
+	dark.Text = nightText
+	dark.TextMuted = nightMuted
+	dark.Accent = nightAccent
+	dark.AccentHover = nightAccentHover
+	dark.AccentPressed = s.Hex("#64aa99")
+	dark.AccentText = nightOnAccent
+	dark.Selection = nightAccent.Alpha(0.28)
+	dark.Focus = nightAccent.Alpha(0.6)
+	dark.Success = nightAccent
+	dark.Warning = nightWarning
+	dark.Danger = nightDanger
+	dark.Scrollbar = s.RGBA(204, 219, 231, 0.28)
+	dark.Inverse = s.Hex("#c6d0d9")
+	dark.InverseText = nightPanel
 	ansiDark = appTheme == "dark"
 	if appTheme == "dark" {
 		c.SetTheme(dark)
@@ -148,7 +207,7 @@ func applyTheme(c *ui.Context, appTheme string) {
 	}
 }
 
-// tabButton 参考 AppTabBar：未选中透明；选中为绿色实心、白字、圆角 7。
+// 选中标签使用实心主色，前景随主题切换。
 func tabButton(selected *ui.Signal[string], id, title string, closable bool, iconSVG string, onSelect, onClose func()) ui.Element {
 	isActive := func() bool { return selected.Get() == id }
 	return ui.Row().Style(s.Of(s.Height(30), s.Padding(0, 10), s.Gap(6), s.Radius(7),
@@ -318,10 +377,14 @@ func field(label string, value *ui.Signal[string], placeholder string) {
 	})
 }
 
+func compactPanelStyle(width float32) s.Attr {
+	return s.Of(dialogSt, s.Width(width), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92)))
+}
+
 // modalDialog 参考项目统一弹窗：操作跟随表单内容。
 func modalDialog(open *ui.Signal[bool], title string, width float32, body func(), actions func()) {
 	dialogWithClose(open, func(panel ui.Element) {
-		panel.Style(s.Of(dialogSt, s.Width(width), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92))))
+		panel.Style(compactPanelStyle(width))
 		ui.Row().Style(dialogHeaderSt).Children(func() {
 			ui.Text(title).Style(titleSt)
 		})

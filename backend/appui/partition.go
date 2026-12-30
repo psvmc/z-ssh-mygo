@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"z-ssh-mygo/backend/internal/terminal"
@@ -192,6 +193,47 @@ func partitionDialog(a *App, t *TerminalTab, panel ui.Element) {
 	openLoad(load)
 }
 
+var partitionGlyphs = func() map[string]ui.MenuIcon {
+	icons := make(map[string]ui.MenuIcon)
+	for _, group := range []struct {
+		glyph *ui.SVG
+		keys  []string
+	}{
+		{iconPlusSVG, []string{"create_partition", "vgcreate", "lvcreate"}},
+		{iconTrendSVG, []string{"grow_partition", "grow_filesystem", "grow_all", "pvresize", "lvextend", "grow_lvm", "vgextend"}},
+		{iconFolderOpenSVG, []string{"mount"}},
+		{iconWarningSVG, []string{"mkfs", "pvcreate", "setup_lvm"}},
+	} {
+		if glyph, err := mygo.NewMenuIconSVG(group.glyph, true); err == nil {
+			for _, k := range group.keys {
+				icons[k] = glyph
+			}
+		}
+	}
+	return icons
+}()
+
+func partitionMenu(m *ui.Menu, keys []string, choose func(string)) {
+	m.Style(s.MinWidth(196))
+	m.ItemStyle(s.MinHeight(32), s.Padding(5, 10))
+	// 常规操作排在前面，需改写磁盘结构的操作单独提示。
+	var warnings []string
+	for _, k := range keys {
+		switch k {
+		case "mkfs", "pvcreate", "setup_lvm":
+			warnings = append(warnings, k)
+		default:
+			m.Item(partitionLabels[k]).Icon(partitionGlyphs[k]).OnClick(func() { choose(k) })
+		}
+	}
+	if len(warnings) > 0 && len(warnings) < len(keys) {
+		m.Separator()
+	}
+	for _, k := range warnings {
+		m.Item(partitionLabels[k]).Icon(partitionGlyphs[k]).Danger().OnClick(func() { choose(k) })
+	}
+}
+
 func partitionTable(nodes []partitionNode, lvm bool, choose func(partitionNode, string)) {
 	type entry struct {
 		node  partitionNode
@@ -215,8 +257,8 @@ func partitionTable(nodes []partitionNode, lvm bool, choose func(partitionNode, 
 			return
 		}
 		cols := []ui.TableColumn{
-			{Title: "设备 / 路径", MinWidth: 184}, {Title: "类型", Width: 92, Align: s.Center},
-			{Title: "容量", Width: 86}, {Title: "文件系统", Width: 108}, {Title: "挂载点", MinWidth: 100}, {Title: "管理", Width: 134, Align: s.Center},
+			{Title: "设备 / 路径", MinWidth: 148}, {Title: "类型", Width: 92, Align: s.Center},
+			{Title: "容量", Width: 86}, {Title: "文件系统", Width: 108}, {Title: "挂载点", MinWidth: 148}, {Title: "管理", Width: 146, Align: s.Center},
 		}
 		// 多个物理卷可指向同一卷组，以树中位置区分重复节点。
 		indices := make([]int, len(rows))
@@ -230,7 +272,7 @@ func partitionTable(nodes []partitionNode, lvm bool, choose func(partitionNode, 
 			case 0:
 				ui.Column().Style(s.Of(s.Width(s.Fill), s.MinWidth(0), s.Gap(3), s.Padding(0, 0, 0, float32(row.depth*12)))).Children(func() {
 					toolCell(n.Name)
-					ui.Text(n.Path).Style(s.Of(subtleSt, s.SingleLine(true))).Tooltip(n.Path)
+					ui.Text(n.Path).Style(s.Of(subtleSt, s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true))).Tooltip(n.Path)
 				})
 			case 1:
 				fg, bg := colTextMuted, colMuted
@@ -255,17 +297,12 @@ func partitionTable(nodes []partitionNode, lvm bool, choose func(partitionNode, 
 					keys := partitionActions(n, lvm)
 					if len(keys) > 0 {
 						actionMenu("操作", btnList, func(m *ui.Menu) {
-							for _, key := range keys {
-								item := m.Item(partitionLabels[key]).OnClick(func() { choose(n, key) })
-								if key == "mkfs" || key == "setup_lvm" || key == "pvcreate" {
-									item.Danger()
-								}
-							}
-						})
+							partitionMenu(m, keys, func(key string) { choose(n, key) })
+						}).Style(s.Padding(0, 8))
 					}
 				})
 			}
-		}).RowHeight(52).Label("磁盘设备列表")
+		}).RowHeight(52).Select(ui.NewSignal(-1)).OnActivate(func(i int) { choose(rows[i].node, "details") }).Label("磁盘设备列表")
 	})
 }
 

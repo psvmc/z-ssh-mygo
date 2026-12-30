@@ -15,39 +15,11 @@ import (
 )
 
 // serverManageView 复刻参考 ServerManagePanel：
-// 顶部 48 搜索+更多+添加服务器；左侧可调宽度 分组树；右侧 10px 留白内的白色圆角面板（头部标题+类型筛选+导出+表格）。
+// 左侧可调宽度分组树；右侧上方为搜索与操作区，下方为服务器列表（头部标题+类型筛选+导出+表格）。
 func serverManageView(a *App) ui.Element {
-	selected := ui.NewSignal(int64(0))
-
 	return ui.Column().Style(s.Of(fullSize, s.Gap(0), s.Background(colBG))).Children(func() {
-		// ---- 页头 ----
-		ui.Row().Style(toolbarSt).Children(func() {
-			// 搜索框
-			ui.Row().Style(s.Of(s.Width(440), s.Height(32), s.MaxWidth(440), s.MinWidth(160), s.Radius(8),
-				s.Background(colBG), s.BorderWidth(1), s.BorderColor(colBorder), s.Align(s.Center),
-				s.Padding(0, 8), s.Gap(6))).Children(func() {
-				icon("search", 14, colTextMuted)
-				ui.TextInput(a.Keyword).Placeholder("搜索名称或 IP…").
-					Style(s.Of(s.Grow(1), s.MinWidth(0), s.BorderWidth(0), s.Background(s.Transparent), s.Padding(0)))
-				ui.Show(func() bool { return a.Keyword.Get() != "" }, func() { ui.Text("×").Style(subtleSt).OnClick(func() { a.Keyword.Set("") }) })
-			})
-			ui.Spacer()
-			// 更多（下拉：导入/导出、连接日志、状态监控、同步设置、偏好设置、应用简介）
-			ui.Box().Label("更多").Tooltip("更多").Children(func() { icon("more", 16, colText) }).PopoverMenuButton(func(m *ui.Menu) {
-				styleMenu(m)
-				m.Item("导入/导出").OnClick(func() { a.ImportDialog.Set(true) })
-				m.Item("连接日志").OnClick(func() { a.openLogsDialog() })
-				m.Item("状态监控").OnClick(func() { a.openStatusDialog() })
-				m.Item("同步设置").OnClick(func() { a.openSyncDialog() })
-				m.Item("偏好设置").OnClick(func() { a.openPrefsDialog() })
-				m.Separator()
-				m.Item("应用简介").OnClick(func() { a.AboutDialog.Set(true) })
-			}).Style(s.Of(buttonStyle(btnDefault, btnRegular), s.Width(34), s.Padding(0)))
-			actionButton("+ 添加服务器", btnPrimary, btnRegular, func() { a.openServerDialog(0) })
-		})
-
-		// ---- 主体：左侧分组 + 右侧面板 ----
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))).Children(func() {
+		// ---- 主体：左侧分组 + 右侧（上搜索、下列表） ----
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Align(s.Stretch))).Children(func() {
 			// 分组侧栏（参考 sidebar：sidebar 背景、1px 右边框）
 			ui.Column().Style(s.Of(s.Dynamic(func() s.Attr { return s.Width(a.Sidebar.Get()) }), s.MinWidth(180), s.Height(s.Fill),
 				s.Background(colSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colBorder))).Children(func() {
@@ -67,7 +39,7 @@ func serverManageView(a *App) ui.Element {
 				})
 				// 多级分组树：按 parent_id 递归嵌套，服务器按分组归属显示在分组下
 				ui.Dynamic(func() {
-					ui.ScrollView().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8, 16, 12, 10))).Children(func() {
+					ui.ScrollView().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8, 12, 12, 12))).Children(func() {
 						ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(1))).Children(func() {
 							for _, root := range a.groupTreeSnapshot() {
 								groupNodeView(a, root, 0)
@@ -79,7 +51,35 @@ func serverManageView(a *App) ui.Element {
 
 			resizeHandle(a.Sidebar, 180, 480, 1, a.saveLayout)
 			// 右侧内容区（.main-content：10px 内边距）
-			ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(10), s.Background(colBG))).Children(func() {
+			ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(10), s.Gap(10),
+				s.Background(colBG))).Children(func() {
+				// 搜索与操作行
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(40), s.Gap(8), s.Align(s.Center), s.Shrink(0))).Children(func() {
+					// 搜索框
+					ui.Row().Style(s.Of(s.Width(440), s.Height(32), s.MaxWidth(440), s.MinWidth(160), s.Radius(8),
+						s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Align(s.Center),
+						s.Padding(0, 8), s.Gap(6))).Children(func() {
+						icon("search", 14, colTextMuted)
+						ui.TextInput(a.Keyword).Placeholder("搜索名称或 IP…").
+							Style(s.Of(s.Grow(1), s.MinWidth(0), s.BorderWidth(0), s.Background(s.Transparent), s.Padding(0)))
+						ui.Show(func() bool { return a.Keyword.Get() != "" }, func() {
+							ui.Text("×").Style(subtleSt).OnClick(func() { a.Keyword.Set("") })
+						})
+					})
+					ui.Spacer()
+					// 更多（下拉：导入/导出、连接日志、状态监控、同步设置、偏好设置、应用简介）
+					ui.Box().Label("更多").Tooltip("更多").Children(func() { icon("more", 16, colText) }).PopoverMenuButton(func(m *ui.Menu) {
+						styleMenu(m)
+						m.Item("导入/导出").OnClick(func() { a.ImportDialog.Set(true) })
+						m.Item("连接日志").OnClick(func() { a.openLogsDialog() })
+						m.Item("状态监控").OnClick(func() { a.openStatusDialog() })
+						m.Item("同步设置").OnClick(func() { a.openSyncDialog() })
+						m.Item("偏好设置").OnClick(func() { a.openPrefsDialog() })
+						m.Separator()
+						m.Item("应用简介").OnClick(func() { a.AboutDialog.Set(true) })
+					}).Style(s.Of(buttonStyle(btnDefault, btnRegular), s.Width(34), s.Padding(0)))
+					actionButton("+ 添加服务器", btnPrimary, btnRegular, func() { a.openServerDialog(0) })
+				})
 				// 服务器面板（白底、圆角 10、边框、阴影）
 				ui.Column().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Background(colSurface), s.Radius(10),
 					s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Clip),
@@ -133,7 +133,7 @@ func serverManageView(a *App) ui.Element {
 					ui.Column().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Background(colSurface))).Children(func() {
 						ui.Dynamic(func() {
 							if len(a.filteredServersForBind()) == 0 {
-								ui.Box().Style(s.Of(s.Height(36), s.Width(s.Fill), s.Overflow(s.Clip))).Children(func() { a.serverTable(selected) })
+								ui.Box().Style(s.Of(s.Height(36), s.Width(s.Fill), s.Overflow(s.Clip))).Children(func() { a.serverTable() })
 								ui.Column().Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12))).Children(func() {
 									icon("folder-open", 64, colBorder)
 									ui.Text(a.emptyHint()).Style(subtleSt)
@@ -144,7 +144,7 @@ func serverManageView(a *App) ui.Element {
 								})
 								return
 							}
-							a.serverTable(selected)
+							a.serverTable()
 						})
 					})
 				})
@@ -179,10 +179,11 @@ func typeTab(a *App, id, label string) {
 }
 
 // serverTable 参考 ServerTable：列 # / 类型 / 名称(名称+分组) / 地址(主机+端口) / 用户名 / 操作。
-func (a *App) serverTable(selected *ui.Signal[int64]) {
+// 行不可选中（去掉整行绿色高亮），仅保留双击连接与操作列按钮。
+func (a *App) serverTable() {
 	cols := []ui.TableColumn{
 		{Title: "#", Width: 52, Align: s.Center},
-		{Title: "类型", Width: 108, Align: s.Center},
+		{Title: "类型", Width: 64, Align: s.Center},
 		{Title: "名称", Width: 0, MinWidth: 120, Sortable: true},
 		{Title: "地址", Width: 180, Sortable: true},
 		{Title: "用户名", Width: 112},
@@ -193,7 +194,7 @@ func (a *App) serverTable(selected *ui.Signal[int64]) {
 	for i, row := range rows {
 		index[row.ID] = i + 1
 	}
-	ui.Table(rows, func(v ServerItem) int64 { return v.ID }, cols, func(v ServerItem, col int) {
+	tb := ui.Table(rows, func(v ServerItem) int64 { return v.ID }, cols, func(v ServerItem, col int) {
 		switch col {
 		case 0:
 			ui.Text(strconv.Itoa(index[v.ID])).Style(subtleSt)
@@ -255,9 +256,11 @@ func (a *App) serverTable(selected *ui.Signal[int64]) {
 				})
 			})
 		}
-	}).Sort(a.ServerSort).RowHeight(64).Select(selected).OnActivate(func(v ServerItem) {
+	}).Sort(a.ServerSort).RowHeight(64).OnActivate(func(v ServerItem) {
 		a.connectRow(v)
 	}).RowLabel(func(v ServerItem) string { return v.Name + " " + v.Host }).Label("服务器列表")
+	// TableElement.Rows 是每行共用的列表，为其设置底部分割线。
+	tb.Rows.RowStyle(s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)))
 }
 
 func (a *App) connectRow(v ServerItem) {
@@ -274,28 +277,35 @@ func copyChip(a *App, text string) ui.Element {
 		if c := ui.Current(); c != nil {
 			c.WriteClipboard(text)
 		}
-		a.schedule(func() { toast("已复制") })
+		if a != nil {
+			a.schedule(func() { toast("已复制") })
+		} else {
+			toast("已复制")
+		}
 	}).Children(func() {
 		icon("copy", 13, colTextMuted)
 	})
 }
 
 func (a *App) protoBadge(proto string) ui.Element {
-	label := proto
+	// 类型列用图标体现：ssh → 连接图标（Linux），rdp → 显示器图标（Windows）。
+	label, glyph := proto, "connection"
 	bg := colAccentSoft
-	border := s.LightDark(s.RGBA(34, 197, 94, 0.25), s.RGBA(52, 211, 153, 0.3))
+	border := s.LightDark(s.RGBA(34, 197, 94, 0.25), nightAccent.Alpha(.3))
 	fg := colAccentHover
 	if proto == "ssh" {
 		label = "Linux"
 	} else if proto == "rdp" {
 		label = "Windows"
+		glyph = "monitor"
 		bg = colInfoSoft
 		border = colInfoBorder
 		fg = colInfoText
 	}
-	return ui.Box().Style(s.Of(s.MinWidth(48), s.Padding(3, 8), s.Radius(999), s.Background(bg),
-		s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-		ui.Text(label).Style(s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fg)))
+	return ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(999), s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center))).
+		Tooltip(label + " · " + strings.ToUpper(proto)).Children(func() {
+		icon(glyph, 16, fg)
 	})
 }
 
@@ -669,7 +679,7 @@ func serverForm(a *App, m *serverFormModel) {
 		if isEditing {
 			title = "编辑"
 		}
-		panel.Style(s.Of(s.Width(s.Percent(80)), s.MaxWidth(960), s.Padding(0), s.Gap(0), s.Radius(12),
+		panel.Style(s.Of(s.Width(s.Percent(80)), s.MaxWidth(960), s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Radius(12),
 			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
