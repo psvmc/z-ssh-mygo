@@ -92,7 +92,7 @@ func nginxConfigs(app *App, sid, root string, certs []map[string]any, load func(
 			})
 		}()
 	}
-	modalDialog(rename, "重命名配置文件", 440, func() { ui.TextInput(name).Style(s.Width(s.Fill)) }, func() {
+	modalDialog(rename, "重命名", 440, func() { ui.TextInput(name).Style(s.Width(s.Fill)) }, func() {
 		dlgDefaultButton("取消", func() { rename.Set(false) })
 		dlgPrimaryButton("确定", func() {
 			n := strings.TrimSpace(name.Peek())
@@ -112,13 +112,13 @@ func nginxConfigs(app *App, sid, root string, certs []map[string]any, load func(
 			return
 		}
 		ui.Row().Style(s.Gap(4)).Children(func() {
-			toolButton("编辑", func() { run("edit", r.file, "") })
+			listButton("编辑", btnInfo, func() { run("edit", r.file, "") })
 			if strings.Contains(r.file, "/_bak/") {
 				return
 			}
-			toolButton("重命名", func() { selected = r.file; name.Set(path.Base(selected)); rename.Set(true) })
-			toolButton("移至备份", func() {
-				confirmDialog(ui.NewSignal(true), "删除到备份目录", "将 "+r.file+" 移至 _bak 目录？", "移至备份", func() { run("backup", r.file, "") })
+			listButton("重命名", btnInfo, func() { selected = r.file; name.Set(path.Base(selected)); rename.Set(true) })
+			listButton("移至备份", btnWarning, func() {
+				confirmDialog(ui.NewSignal(true), "移至备份", "将 "+r.file+" 移至 _bak 目录？", "移至备份", func() { run("backup", r.file, "") })
 			})
 		})
 	}).Label("证书列表")

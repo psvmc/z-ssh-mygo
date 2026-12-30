@@ -15,7 +15,11 @@ func userForm(title, username string, act func(string, map[string]any)) {
 	shell, home, groups := ui.NewSignal("/bin/bash"), ui.NewSignal(""), ui.NewSignal("")
 	createHome := ui.NewSignal(true)
 	repeat := ui.NewSignal("")
-	modalDialog(open, title, 490, func() {
+	heading := title
+	if username != "" {
+		heading = "改密"
+	}
+	modalDialog(open, heading, 490, func() {
 		if username == "" {
 			field("名称", name, "")
 		} else {
@@ -76,20 +80,22 @@ func dockerLogs(a *App, sid string, v dockerService) {
 			a.schedule(func() { logs.Set(resp.Logs) })
 		}()
 	}
-	dialogFrame(open, "最近 500 行日志 - "+v.Name, pctW(96), 92, func() {
+	dialogFrame(open, "日志", pctW(96), 92, func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(10))).Children(func() {
+			ui.Text(v.Name + " · 最近 500 行").Style(s.Of(subtleSt, s.Grow(1), s.MinWidth(0), s.SingleLine(true)))
+			dlgDefaultButton("刷新", load)
+			dlgDefaultButton("复制日志", func() { ui.Current().WriteClipboard(logs.Peek()); toast("已复制") })
+		})
 		ui.TextArea(logs).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Font("Consolas, monospace"), s.FontSize(13)))
 		openLoad(load)
-	}, func() {
-		dlgDefaultButton("刷新", load)
-		dlgDefaultButton("复制日志", func() { ui.Current().WriteClipboard(logs.Peek()); toast("已复制") })
-		dlgPrimaryButton("关闭", func() { open.Set(false) })
-	})
+	}, nil)
 }
 
 func largestFiles(a *App, sid, path string) {
 	open := ui.NewSignal(true)
 	rows := ui.NewSignalFunc([]terminal.DirUsageEntry{}, nil)
-	dialogFrame(open, "最大文件 · "+path, pctW(96), 92, func() {
+	dialogFrame(open, "最大文件", pctW(96), 92, func() {
+		ui.Text(path).Style(subtleSt)
 		ui.Table(rows, func(v terminal.DirUsageEntry) string { return v.Path }, []ui.TableColumn{{Title: "文件路径", MinWidth: 220}, {Title: "占用", Width: 120}, {Title: "操作", Width: 80}}, func(v terminal.DirUsageEntry, col int) {
 			switch col {
 			case 0:
@@ -100,7 +106,7 @@ func largestFiles(a *App, sid, path string) {
 				copyChip(a, v.Path)
 			}
 		}).Label("最大文件列表")
-	}, func() { dlgDefaultButton("关闭", func() { open.Set(false) }) })
+	}, nil)
 	go func() {
 		var resp struct{ Data []terminal.DirUsageEntry }
 		if err := a.Client.Get(withQuery("/api/ssh/dir-largest-files", map[string]string{"session_id": sid, "path": path, "limit": "20"}), &resp); err != nil {
@@ -118,7 +124,8 @@ func editAccount(v userInfo, kind string, act func(string, map[string]any)) {
 	if kind == "所属组" {
 		value.Set(strings.Join(v.Groups, ","))
 	}
-	modalDialog(open, kind+" · "+v.Name, 480, func() {
+	modalDialog(open, map[string]string{"登录 Shell": "Shell", "所属组": "组", "删除用户": "删除"}[kind], 480, func() {
+		ui.Text(v.Name).Style(h2St)
 		switch kind {
 		case "删除用户":
 			ui.Text("确定删除用户 " + v.Name + "？").Style(labelSt)
@@ -149,17 +156,17 @@ func editAccount(v userInfo, kind string, act func(string, map[string]any)) {
 	})
 }
 func memoryActions(current int, act func(string, map[string]any, string)) {
-	ui.Box().Children(func() { ui.Text("清理缓存 ▾").Style(labelSt) }).Menu(func(m *ui.Menu) {
+	actionMenu("清理缓存", btnRegular, func(m *ui.Menu) {
 		for i, label := range []string{"仅清理页缓存 (1)", "清理目录项和 inode (2)", "清理全部缓存 (3)"} {
 			m.Item(label).OnClick(func() {
-				confirmDialog(ui.NewSignal(true), "清理缓存", "确定执行"+label+"？", "确定", func() { act("/api/ssh/memory/drop-caches", map[string]any{"level": i + 1}, "缓存已释放") })
+				confirmDialog(ui.NewSignal(true), label, "确定执行"+label+"？", "确定", func() { act("/api/ssh/memory/drop-caches", map[string]any{"level": i + 1}, "缓存已释放") })
 			})
 		}
 	})
-	ui.Box().Children(func() { ui.Text("Swap 操作 ▾").Style(labelSt) }).Menu(func(m *ui.Menu) {
+	actionMenu("Swap 操作", btnRegular, func(m *ui.Menu) {
 		for i, label := range []string{"开启全部 Swap (swapon -a)", "关闭全部 Swap (swapoff -a)"} {
 			m.Item(label).OnClick(func() {
-				confirmDialog(ui.NewSignal(true), "Swap 操作", label+"？请确认可用内存充足。", "确定", func() {
+				confirmDialog(ui.NewSignal(true), label, label+"？请确认可用内存充足。", "确定", func() {
 					act("/api/ssh/memory/swap", map[string]any{"action": []string{"swapon", "swapoff"}[i]}, "Swap 设置已更新")
 				})
 			})

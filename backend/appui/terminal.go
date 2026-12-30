@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
@@ -27,36 +28,39 @@ func (f FileItem) Key() string { return f.Path + "|" + f.Name }
 
 // TerminalTab 一个 SSH 终端标签的完整状态。
 type TerminalTab struct {
-	ID          string
-	ServerID    int64
-	AuthMethod  *ui.Signal[string]
-	ServerName  string
-	SessionID   string
-	HomePath    string
-	CloseFn     func()
-	Screen      *termScreen
-	Input       *ui.Signal[string]
-	RawMode     *ui.Signal[bool]
-	ShowFiles   *ui.Signal[bool]
-	Path        *ui.Signal[string]
-	Files       *ui.Signal[[]FileItem]
-	Selected    *ui.Signal[string]
-	History     []string
-	HistoryIdx  int
-	Status      *ui.Signal[string]
-	ToolOpen    *ui.Signal[bool]
-	ActiveTool  *ui.Signal[string]
-	dialogOpen  *ui.Signal[string]
-	FileFilter  *ui.Signal[string]
-	FileWidth   *ui.Signal[float32]
-	Tasks       *ui.Signal[[]*fileTask]
-	TaskOpen    *ui.Signal[bool]
-	listedDir   string
-	fileRequest uint64
-	screenEl    *ui.Element
-	inputEl     *ui.Element
-	currentCols int
-	currentRows int
+	ID                        string
+	ServerID                  int64
+	AuthMethod                *ui.Signal[string]
+	ServerName                string
+	SessionID                 string
+	HomePath                  string
+	CloseFn                   func()
+	Screen                    *termScreen
+	Input                     *ui.Signal[string]
+	RawMode                   *ui.Signal[bool]
+	ShowFiles                 *ui.Signal[bool]
+	Path                      *ui.Signal[string]
+	Files                     *ui.Signal[[]FileItem]
+	Selected                  *ui.Signal[string]
+	History                   []string
+	HistoryIdx                int
+	Status                    *ui.Signal[string]
+	ToolOpen                  *ui.Signal[bool]
+	toolScroll                *ui.ScrollState
+	toolKeyword, toolCategory *ui.Signal[string]
+	ActiveTool                *ui.Signal[string]
+	dialogOpen                *ui.Signal[string]
+	FileFilter                *ui.Signal[string]
+	fileMessage               *ui.Signal[string]
+	FileWidth                 *ui.Signal[float32]
+	Tasks                     *ui.Signal[[]*fileTask]
+	TaskOpen                  *ui.Signal[bool]
+	listedDir                 string
+	fileRequest               uint64
+	screenEl                  *ui.Element
+	inputEl                   *ui.Element
+	currentCols               int
+	currentRows               int
 }
 
 func newTerminalTab(id string, serverID int64, name, sessionID, home string, closeFn func()) *TerminalTab {
@@ -72,15 +76,19 @@ func newTerminalTab(id string, serverID int64, name, sessionID, home string, clo
 		Input:      ui.NewSignal(""),
 		RawMode:    ui.NewSignal(true),
 		FileWidth:  ui.NewSignal(float32(380)), Tasks: ui.NewSignalFunc([]*fileTask{}, nil), TaskOpen: ui.NewSignal(false),
-		ShowFiles:  ui.NewSignal(true),
-		Path:       ui.NewSignal(home),
-		Files:      ui.NewSignalFunc([]FileItem{}, nil),
-		Selected:   ui.NewSignal(""),
-		Status:     ui.NewSignal("connected"),
-		ToolOpen:   ui.NewSignal(false),
-		ActiveTool: ui.NewSignal(""),
-		dialogOpen: ui.NewSignal(""),
-		FileFilter: ui.NewSignal(""),
+		ShowFiles:    ui.NewSignal(true),
+		Path:         ui.NewSignal(home),
+		Files:        ui.NewSignalFunc([]FileItem{}, nil),
+		Selected:     ui.NewSignal(""),
+		Status:       ui.NewSignal("connected"),
+		ToolOpen:     ui.NewSignal(false),
+		toolScroll:   ui.NewScrollState(),
+		toolKeyword:  ui.NewSignal(""),
+		toolCategory: ui.NewSignal("全部"),
+		ActiveTool:   ui.NewSignal(""),
+		dialogOpen:   ui.NewSignal(""),
+		FileFilter:   ui.NewSignal(""),
+		fileMessage:  ui.NewSignal(""),
 	}
 }
 
@@ -125,6 +133,7 @@ func (t *TerminalTab) refreshFiles(app *App) {
 	if sid == "" {
 		return
 	}
+	t.fileMessage.Set("正在读取目录…")
 	go func() {
 		var resp struct {
 			Success  bool       `json:"success"`
@@ -136,12 +145,17 @@ func (t *TerminalTab) refreshFiles(app *App) {
 		err := app.Client.Get(withQuery("/api/ssh/files", map[string]string{
 			"session_id": sid, "path": path,
 		}), &resp)
-		if err != nil {
-			app.schedule(func() { toastError(err) })
-			return
-		}
 		app.schedule(func() {
-			if generation != t.fileRequest || t.SessionID != sid || t.Path.Peek() != path {
+			if generation != t.fileRequest || t.SessionID != sid {
+				return
+			}
+			t.fileMessage.Set("")
+			if t.Path.Peek() != path {
+				return
+			}
+			if err != nil {
+				t.fileMessage.Set("读取失败，请刷新重试")
+				toastError(err)
 				return
 			}
 			if resp.Path != "" {
@@ -191,38 +205,42 @@ func (a *App) terminalView(t *TerminalTab) {
 	t.taskDialog()
 }
 
-// terminalToolbarView 复刻参考 TerminalToolbar：sidebar 底、左侧主机名+状态点+重连/清屏，右侧常用工具等按钮。
 func terminalToolbarView(a *App, t *TerminalTab) {
-
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(8, 14), s.Align(s.Center), s.Justify(s.SpaceBetween),
-		s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
-		// 左侧信息
-		ui.Row().Style(s.Of(s.Gap(10), s.Align(s.Center))).Children(func() {
-			ui.Text(func() string {
-				if t.ServerName == "" {
-					return "SSH 终端"
-				}
-				return t.ServerName
-			}()).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+	name := t.ServerName
+	if name == "" {
+		name = "SSH 终端"
+	}
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(52), s.Padding(0, 14), s.Gap(8), s.Align(s.Center), s.Background(colSurface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Grow(1), s.Basis(0), s.MinWidth(0))).Children(func() {
+			icon("monitor", 17, colTextMuted)
+			ui.Text(name).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colText), s.MinWidth(0), s.SingleLine(true))).Tooltip(name)
 			ui.Dynamic(func() {
 				status := t.Status.Get()
-				ui.Box().Style(s.Of(s.Width(8), s.Height(8), s.Radius(999), s.Background(statusColor(status))))
-				ui.Text(statusLabel(status)).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted)))
+				fg, bg := colDangerText, colDangerSoft
+				switch status {
+				case "connected":
+					fg, bg = buttonColors[btnSuccess].text, colAccentSoft
+				case "connecting", "reconnecting":
+					fg, bg = buttonColors[btnWarning].text, colWarningSoft
+				}
+				ui.Row().Style(s.Of(s.Height(22), s.Padding(0, 8), s.Gap(5), s.Background(bg), s.Radius(11), s.Align(s.Center), s.Shrink(0))).Children(func() {
+					ui.Box().Style(s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor(status))))
+					ui.Text(statusLabel(status)).Style(s.Of(s.FontSize(12), s.TextColor(fg), s.NoWrap(true)))
+				})
 			})
-			termButton("重连", colInfoText, colElevated, colTermBorder, func() {
+			termButton("重连", btnDefault, func() {
 				a.reconnectTerminal(t)
 			}).Disabled(func() bool { st := t.Status.Get(); return st == "connecting" || st == "reconnecting" })
-			termButton("清屏", colWarningText, colElevated, colTermBorder, func() {
+			termButton("清屏", btnDefault, func() {
 				t.clearScreen()
 			})
 		})
-		// 右侧动作
-		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
-			termButton("常用工具", colInfoText, colElevated, colTermBorder, func() { t.ToolOpen.Set(true) })
-			termButton("常用指令", colPurpleText, colElevated, colTermBorder, func() { a.openQuickCommandDialog(t) })
-			termButton("服务统计", colInfoText, colElevated, colTermBorder, func() { a.openServiceStatsDialog(t) })
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Shrink(0))).Children(func() {
+			termButton("常用工具", btnSuccess, func() { t.ToolOpen.Set(true) })
+			termButton("常用指令", btnDefault, func() { a.openQuickCommandDialog(t) })
+			termButton("服务统计", btnDefault, func() { a.openServiceStatsDialog(t) })
 			ui.Show(func() bool { return t.AuthMethod.Get() == "password" }, func() {
-				termButton("上传公钥", colInfoText, colElevated, colTermBorder, func() {
+				termButton("上传公钥", btnDefault, func() {
 					sid := t.SessionID
 					confirmDialog(ui.NewSignal(true), "上传公钥", "将本机公钥写入「"+t.ServerName+"」的 authorized_keys？", "上传", func() {
 						go func() {
@@ -247,15 +265,15 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 				if count > 0 {
 					label += " " + strconv.Itoa(count)
 				}
-				termButton(label, colPurpleText, colElevated, colTermBorder, func() { t.TaskOpen.Set(true) })
+				termButton(label, btnDefault, func() { t.TaskOpen.Set(true) })
 			})
 			ui.Dynamic(func() {
 				termButton(func() string {
 					if t.ShowFiles.Get() {
-						return "隐藏"
+						return "隐藏文件"
 					}
-					return "显示"
-				}(), colAccentHover, colElevated, colTermBorder, func() {
+					return "显示文件"
+				}(), btnInfo, func() {
 					v := !t.ShowFiles.Peek()
 					t.ShowFiles.Set(v)
 					if v {
@@ -310,13 +328,13 @@ func (t *TerminalTab) clearScreen() {
 
 // terminalScreenView 复刻参考 TerminalScreen：GPU 绘制屏幕 + 输入行（IME、历史、控制键）。
 func terminalScreenView(a *App, t *TerminalTab) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(0), s.Padding(8), s.Background(colTerminalPane))).Children(func() {
-		// 屏幕：参考 .terminal-screen（4 圆角、绿色边框、内边距 8、内阴影）
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(0), s.Padding(terminalInset), s.Background(colTermScreenBG))).Children(func() {
+		// 终端绘制和鼠标选区共用 terminalInset。
 		var screenEl ui.Element
 		t.screenEl = &screenEl
 		ui.Box().Ref(&screenEl).
 			Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip), s.Radius(4),
-				s.Background(colTermScreenBG), s.BorderWidth(1), s.BorderColor(colTermScreenBrd),
+				s.Background(colTermScreenBG),
 				s.Padding(8, 8), s.Cursor(s.CursorText))).
 			Focusable().OnPointer(func(e ui.PointerEvent) {
 			if e.Button == 1 && e.Kind == ui.PointerPress {
@@ -507,73 +525,51 @@ func keyToANSI(k ui.TextKey) string {
 	return ""
 }
 
-// filePanelView 复刻参考 SSHFilePanel 布局与配色：
-// 头部（远程文件 N 项 + 上传/刷新）、路径行（↑ + 路径 + 新建）、文件列表、底部操作按钮区。
+func fileNavButton(glyph, label string, click func()) {
+	ui.Box().Label(label).Tooltip(label).Style(s.Of(buttonStyle(btnDefault, btnRegular), s.Width(32), s.Padding(0), s.Shrink(0))).OnClick(click).Children(func() { icon(glyph, 15, colTextMuted) })
+}
+
 func filePanelView(a *App, t *TerminalTab) {
 	ui.Column().Style(s.Of(s.Dynamic(func() s.Attr { return s.Width(t.FileWidth.Get()) }), s.MinWidth(280), s.Height(s.Fill), s.Gap(0),
 		s.Background(colSurface))).OnFileDrop(func(paths []string) { t.uploadPaths(a, paths) }).Children(func() {
-		// 头部：sidebar 背景 + 底边框
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Align(s.Center),
-			s.Justify(s.SpaceBetween), s.Background(colSidebar),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
-			ui.Column().Style(s.Of(s.Gap(2), s.MinWidth(0))).Children(func() {
-				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-					icon("folder", 15, colAccent)
-					ui.Text("远程文件").Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
+		filtered := ui.NewMemoFunc(t.filteredFiles, nil)
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
+				icon("folder", 16, buttonColors[btnSuccess].text)
+				ui.Text("远程文件").Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colText), s.NoWrap(true)))
+				ui.Text(func() string { return strconv.Itoa(len(filtered.Get())) + " 项" }).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.SingleLine(true), s.MinWidth(0)))
+				ui.Spacer()
+				actionButton("上传", btnSuccess, btnToolbar, func() { t.openUploadDialog(a) })
+				actionButton("+ 新建", btnDefault, btnToolbar, func() { t.openFileDialog(a, "create") })
+			})
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
+				fileNavButton("back", "上级目录", func() {
+					cur := strings.TrimRight(t.Path.Peek(), "/")
+					if i := strings.LastIndex(cur, "/"); i > 0 {
+						t.Path.Set(cur[:i])
+					} else {
+						t.Path.Set("/")
+					}
+					t.refreshFiles(a)
 				})
-				ui.Textf("%d 项", ui.NewMemoFunc(func() int { return len(t.filteredFiles()) }, nil)).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
+				ui.TextInput(t.Path).Placeholder("输入路径，按 Enter 进入").OnSubmit(func() { t.refreshFiles(a) }).Style(s.Of(inputSt, s.Width(s.Auto), s.Grow(1), s.MinWidth(0), s.FontSize(13)))
+				fileNavButton("refresh", "刷新", func() { t.refreshFiles(a) })
 			})
-			ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-				coloredToolButton("上传", colTextMuted, colSurface, colBorder, func() { t.openUploadDialog(a) })
-				ui.Box().Style(s.Of(s.Width(28), s.Height(28), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
-					s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Cursor(s.CursorPointer))).
-					Tooltip("刷新").OnClick(func() { t.refreshFiles(a) }).Children(func() {
-					icon("refresh", 14, colTextMuted)
-				})
-			})
+			dlgSearchInput(t.FileFilter, "筛选文件名", 0).Style(s.Of(s.Width(s.Fill), s.Grow(0)))
 		})
-		// 路径行：sidebar 背景 + 底边框
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
-			ui.Box().Style(s.Of(s.Width(28), s.Height(28), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
-				s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Cursor(s.CursorPointer))).
-				Tooltip("上级目录").OnClick(func() {
-				cur := strings.TrimRight(t.Path.Peek(), "/")
-				if i := strings.LastIndex(cur, "/"); i > 0 {
-					t.Path.Set(cur[:i])
-				} else {
-					t.Path.Set("/")
-				}
-				t.refreshFiles(a)
-			}).Children(func() {
-				icon("back", 14, colTextMuted)
-			})
-			ui.TextInput(t.Path).Placeholder("输入远程路径，按 Enter 进入").
-				OnSubmit(func() { t.refreshFiles(a) }).
-				Style(s.Of(s.Grow(1), s.MinWidth(0), s.Height(28), s.Padding(0, 8), s.Radius(6),
-					s.FontSize(11), s.Background(colSurface),
-					s.BorderWidth(1), s.BorderColor(colBorder)))
-			coloredToolButton("+ 新建", colTextMuted, colSurface, colBorder, func() { t.openFileDialog(a, "create") })
-		})
-		// 过滤文件名行（参考 .file-list-filter）
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(6, 10), s.Gap(6), s.Align(s.Center),
-			s.Background(colSurface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
-			dlgSearchInput(t.FileFilter, "过滤文件名…", 0)
-		})
-		// 文件列表区域
-		ui.Show(func() bool { return len(t.Files.Get()) > 0 }, func() {
+		ui.Show(func() bool { return len(filtered.Get()) > 0 }, func() {
 			ui.ScrollView().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Padding(4, 4))).Children(func() {
 				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(1))).Children(func() {
-					ui.For(ui.NewMemoFunc(func() []FileItem { return t.filteredFiles() }, nil),
+					ui.For(filtered,
 						func(f FileItem) string { return f.Key() }, func(f FileItem) {
 							selected := func() bool { return t.Selected.Get() == f.Key() }
-							ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(8), s.Align(s.Center),
-								s.Radius(6), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+							ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+								s.Radius(6), s.Hover(s.Background(colSidebarHover)), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 									if selected() {
 										return s.Background(colAccentSoft)
 									}
 									return s.Background(s.Transparent)
-								}))).ContextMenu(t.fileMenu(a, f)).OnPointer(func(e ui.PointerEvent) {
+								}))).PopoverMenu(t.fileMenu(a, f)).OnPointer(func(e ui.PointerEvent) {
 								if e.Kind != ui.PointerPress || e.Button != 0 {
 									return
 								}
@@ -596,9 +592,9 @@ func filePanelView(a *App, t *TerminalTab) {
 								}
 								icon(ic, 15, fg)
 								ui.Text(f.Name).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.Grow(1),
-									s.MinWidth(0), s.TextColor(colText)))
+									s.MinWidth(0), s.TextColor(colText))).Tooltip(f.Name)
 								if !f.IsDir {
-									ui.Text(formatSize(f.Size)).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
+									ui.Text(formatSize(f.Size)).Style(s.Of(s.FontSize(12), s.Shrink(0), s.TextColor(colTextMuted)))
 								}
 							})
 						})
@@ -606,65 +602,70 @@ func filePanelView(a *App, t *TerminalTab) {
 			})
 		}, func() {
 			ui.Column().Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24, 16))).Children(func() {
-				icon("connection", 36, colTextMuted)
-				ui.Text("连接成功后显示远程文件").Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colTextMuted)))
-				ui.Text("可将本地文件拖拽到此处，或 Ctrl+V 粘贴上传").Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
+				ui.Dynamic(func() {
+					switch {
+					case t.Status.Get() != "connected":
+						icon("connection", 28, colTextMuted)
+						ui.Text("连接后显示远程文件").Style(subtleSt)
+					case t.fileMessage.Get() != "":
+						icon("folder", 26, colTextMuted)
+						ui.Text(t.fileMessage.Get()).Style(subtleSt)
+					case len(t.Files.Get()) > 0:
+						icon("search", 26, colTextMuted)
+						ui.Text("没有匹配的文件").Style(subtleSt)
+						listButton("清除筛选", btnInfo, func() { t.FileFilter.Set("") })
+					default:
+						icon("folder-open", 30, colTextMuted)
+						ui.Text("当前目录为空").Style(subtleSt)
+					}
+				})
 			})
 		})
-		// 底部操作区：参考 SSHFilePanel（批量删除/清空 + 进入/批量下载 + 提示行）
+		// 底部操作区
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(colSidebar),
 			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+				fileFooterBtn("进入", false, t.enterListedDir).Tooltip("在左侧终端进入当前目录")
 				fileFooterBtn("批量删除", true, func() { t.openFileDialog(a, "batch-delete") })
-				fileFooterBtn("清空", true, func() {
-					sid, dir := t.SessionID, t.listedDir
-					if dir == "" || dir != t.Path.Peek() {
-						toast("请先刷新目录")
-						return
-					}
-					ask := ui.NewSignal(true)
-					confirmDialog(ask, "确认清空", "确定要清空 "+dir+" 下的所有文件吗？", "清空", func() {
-						go func() {
-							var resp map[string]any
-							err := a.Client.Post(withQuery("/api/ssh/clear-dir", map[string]string{
-								"session_id": sid, "dir": dir,
-							}), nil, &resp)
-							a.postError(err)
-							if err == nil {
-								a.schedule(func() {
-									toast("已清空")
-									t.refreshFiles(a)
-								})
-							}
-						}()
-					})
-				})
-			})
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				fileFooterBtn("进入", false, func() {
-					if f, ok := t.selectedFile(); ok && f.IsDir {
-						t.Path.Set(f.Path)
-						t.refreshFiles(a)
-					} else {
-						toast("请选择文件夹")
-					}
-				})
 				fileFooterBtn("批量下载", false, func() { t.dialogOpen.Set("file-batch-download") })
 			})
-			ui.Text("拖拽上传 · 双击/右键编辑 · 右键重命名/压缩/下载/删除").
+			ui.Text("拖拽上传 · 双击打开 · 右键更多操作").
 				Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.TextAlign(s.Center)))
 		})
 	})
 }
 
-func fileFooterBtn(label string, danger bool, onClick func()) ui.Element {
-	fg := colText
-	if danger {
-		fg = colDangerText
+func (t *TerminalTab) enterListedDir() {
+	if t.SessionID == "" || t.Status.Peek() != "connected" {
+		toast("请先连接服务器")
+		return
 	}
-	return ui.Button(label).Style(s.Of(s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 6),
-		s.FontSize(12), s.Radius(7), s.Background(colSurface), s.BorderWidth(1),
-		s.BorderColor(colBorder), s.Cursor(s.CursorPointer), s.TextColor(fg))).OnClick(onClick)
+	if t.Screen.normal != nil {
+		toast("请先返回终端命令行")
+		return
+	}
+	dir := t.listedDir
+	if dir == "" || dir != t.Path.Peek() {
+		toast("请先刷新目录")
+		return
+	}
+	// PTY 会把换行、Tab 等控制字符当作按键，即使路径已加引号。
+	if !strings.HasPrefix(dir, "/") || strings.IndexFunc(dir, unicode.IsControl) >= 0 {
+		toast("无法在终端中进入该路径")
+		return
+	}
+	t.runCommand("cd " + shellQuotePath(dir))
+	if t.inputEl != nil {
+		t.inputEl.Focus()
+	}
+}
+
+func fileFooterBtn(label string, danger bool, onClick func()) ui.Element {
+	kind := btnDefault
+	if danger {
+		kind = btnDanger
+	}
+	return actionButton(label, kind, btnToolbar, onClick).Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(0, 6)))
 }
 
 func formatSize(n int64) string {
@@ -770,10 +771,11 @@ func (t *TerminalTab) filteredFiles() []FileItem {
 	return out
 }
 
-func termButton(label string, fg, bg, border style.Color, click func()) ui.Element {
+func termButton(label string, kind buttonKind, click func()) ui.Element {
+	fg := buttonColors[kind].text
 	key := strings.Fields(label)[0]
-	glyph := map[string]string{"任务": "trend", "上传公钥": "upload", "常用工具": "grid", "常用指令": "operation", "服务统计": "data-analysis", "重连": "refresh", "清屏": "delete", "隐藏": "folder", "显示": "folder"}[key]
-	return ui.Row().Label(label).Style(s.Of(s.Padding(0, 9), s.Gap(5), s.Align(s.Center), s.Height(28), s.Background(bg), s.Radius(7), s.BorderWidth(1), s.BorderColor(border), s.Cursor(s.CursorPointer))).OnClick(click).Children(func() {
+	glyph := map[string]string{"任务": "trend", "上传公钥": "upload", "常用工具": "grid", "常用指令": "operation", "服务统计": "data-analysis", "重连": "refresh", "清屏": "delete", "隐藏文件": "folder", "显示文件": "folder"}[key]
+	return ui.Row().Label(label).Style(s.Of(buttonStyle(kind, btnToolbar), s.Padding(0, 7), s.Gap(5), s.Shrink(0))).OnClick(click).Children(func() {
 		icon(glyph, 14, fg)
 		ui.Text(label).Style(s.Of(s.FontSize(12), s.TextColor(fg), s.SingleLine(true)))
 	})

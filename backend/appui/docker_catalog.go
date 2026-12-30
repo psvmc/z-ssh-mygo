@@ -42,7 +42,7 @@ var dockerCatalog = []catalogItem{
 	{"运维与监控", "jenkins/jenkins:2.462.3-lts", "Jenkins CI/CD"},
 }
 
-func dockerPullPanel(a *App, t *TerminalTab, sid string, images *ui.Signal[[]dockerImage], keyword *ui.Signal[string]) {
+func dockerPullPanel(a *App, t *TerminalTab, sid string, images *ui.Signal[[]dockerImage], keyword *ui.Signal[string], dataActions func()) {
 	active := ui.NewSignal(dockerCatalog[0].group)
 	headings := map[string]ui.Element{}
 	dlgToolbar(func() {
@@ -61,6 +61,7 @@ func dockerPullPanel(a *App, t *TerminalTab, sid string, images *ui.Signal[[]doc
 			}
 			ui.Textf("%d / %d", n, len(dockerCatalog)).Style(subtleSt)
 		})
+		dataActions()
 	})
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(14))).Children(func() {
 		ui.Dynamic(func() {
@@ -118,8 +119,12 @@ func dockerPullPanel(a *App, t *TerminalTab, sid string, images *ui.Signal[[]doc
 									}
 									item := items[j]
 									cmd := "docker pull " + item.ref
+									label := "点击拉取"
+									if local[item.ref] {
+										label = "重新拉取"
+									}
 									pull := func() {
-										confirmDialog(ui.NewSignal(true), "拉取镜像", fmt.Sprintf("确定拉取镜像 %s？\n%s\n确认后将在终端执行并关闭 Docker 管理窗口。", item.ref, cmd), "拉取", func() { dockerTerminal(t, sid, cmd) })
+										confirmDialog(ui.NewSignal(true), label, fmt.Sprintf("确定拉取镜像 %s？\n%s\n确认后将在终端执行并关闭 Docker 管理窗口。", item.ref, cmd), "拉取", func() { dockerTerminal(t, sid, cmd) })
 									}
 									ui.Column().Style(s.Of(s.Width(s.Percent(49)), s.Padding(12), s.Gap(8), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Radius(10), s.Cursor(s.CursorPointer))).OnClick(pull).Children(func() {
 										ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
@@ -131,10 +136,6 @@ func dockerPullPanel(a *App, t *TerminalTab, sid string, images *ui.Signal[[]doc
 											}
 										})
 										ui.Text(item.desc).Style(s.Of(s.TextColor(colTextMuted), s.FontSize(12), s.SingleLine(true))).Tooltip(item.desc)
-										label := "点击拉取"
-										if local[item.ref] {
-											label = "重新拉取"
-										}
 										ui.Text(label).Style(s.Of(s.FontSize(12), s.TextColor(colAccentHover)))
 									})
 								}

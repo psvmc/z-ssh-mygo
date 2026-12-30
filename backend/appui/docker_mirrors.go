@@ -40,10 +40,10 @@ func showMirrorList() {
 			ui.Text(v.url + "    " + v.note).Style(labelSt)
 		}
 		ui.Text("请确认来源可信后再将地址粘贴到镜像源设置。").Style(subtleSt)
-	}, func() {
-		dlgDefaultButton("关闭", func() { open.Set(false) })
-		dlgPrimaryButton("复制全部", func() { ui.Current().WriteClipboard(strings.Join(urls, "\n")); toast("已复制") })
-	})
+		moduleActions(func() {
+			dlgPrimaryButton("复制全部", func() { ui.Current().WriteClipboard(strings.Join(urls, "\n")); toast("已复制") })
+		})
+	}, nil)
 }
 
 func sudoRetry(a *App, sid string, err error, retry func()) {
@@ -168,6 +168,7 @@ func newMirrorPanel(a *App, sid string) (func(), func()) {
 			ui.Text("镜像源设置（每行一个地址，如 https://mirror.example.com）").Style(labelSt)
 			ui.Spacer()
 			dlgDefaultButton("推荐镜像源", showMirrorList)
+			dlgDefaultButton("刷新", load)
 		})
 		ui.TextArea(edit).Style(s.Of(s.Grow(1), s.MinHeight(80), s.Width(s.Fill)))
 		ui.Text("保存时仅更新 registry-mirrors 字段并保留其他配置，重启 Docker 后生效。").Style(subtleSt)
@@ -180,7 +181,7 @@ func newMirrorPanel(a *App, sid string) (func(), func()) {
 			}
 			dlgDefaultButton("仅保存配置", func() { save(false) }).Disabled(blocked)
 			dlgPrimaryButton("保存并重启 Docker", func() {
-				confirmDialog(ui.NewSignal(true), "重启 Docker", "保存配置并重启 Docker 将暂时中断容器服务，是否继续？", "保存并重启", func() { save(true) })
+				confirmDialog(ui.NewSignal(true), "保存并重启 Docker", "保存配置并重启 Docker 将暂时中断容器服务，是否继续？", "保存并重启", func() { save(true) })
 			}).Disabled(blocked)
 		})
 		ui.Dynamic(func() {
@@ -290,5 +291,5 @@ func mirrorTest(a *App, sid, edited string, effective []string) {
 			ui.TextArea(list).Style(s.Of(s.Width(s.Fill), s.Height(106)))
 		})
 		ui.TextArea(msg).Style(s.Of(s.Width(s.Fill), s.Grow(1)))
-	}, func() { dlgDefaultButton("关闭", func() { open.Set(false) }) })
+	}, nil)
 }

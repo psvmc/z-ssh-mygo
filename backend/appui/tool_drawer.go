@@ -128,7 +128,12 @@ func toolDrawer(app *App, t *TerminalTab) {
 		back.Style(s.Of(s.Align(s.Start), s.Justify(s.Start), s.Background(s.RGBA(15, 23, 42, 0.34))))
 		panel.Style(s.Of(s.Width(710), s.MaxWidth(s.Percent(100)), s.Height(s.Fill), s.Background(colSurface), s.Padding(0), s.Gap(0), s.Radius(0), s.Overflow(s.Clip)))
 		size := panel.Size()
-		keyword, category := ui.NewSignal(""), ui.NewSignal("全部")
+		keyword, category := t.toolKeyword, t.toolCategory
+		ui.Watch(func() [2]string { return [2]string{category.Get(), keyword.Get()} }, func(_, prev [2]string) {
+			if prev[0] != "" {
+				t.toolScroll.ScrollTo(0, 0)
+			}
+		})
 		open := func(spec *toolSpec) {
 			if t.Status.Peek() != "connected" {
 				toast("请先连接服务器")
@@ -138,7 +143,7 @@ func toolDrawer(app *App, t *TerminalTab) {
 			t.ToolOpen.Set(false)
 			t.dialogOpen.Set(spec.ID)
 		}
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(19, 22, 16, 22), s.Align(s.Center), s.Gap(10))).Children(func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(0, 56, 0, 22), s.Shrink(0), s.Align(s.Center), s.Gap(10))).Children(func() {
 			icon("grid", 21, drawerGreen)
 			ui.Text("常用工具").Style(s.Of(s.FontSize(19), s.TextColor(colText), s.FontWeight(s.Bold)))
 			ui.Text(fmt.Sprint(len(toolSpecs))).Style(s.Of(s.Padding(2, 7), s.Background(colMuted), s.Radius(6), s.FontSize(12), s.TextColor(colTextMuted)))
@@ -157,7 +162,7 @@ func toolDrawer(app *App, t *TerminalTab) {
 				ui.Box().Style(s.Of(s.Width(7), s.Height(7), s.Radius(4), s.Background(color))).Tooltip(label)
 				ui.Text(t.ServerName).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted), s.SingleLine(true), s.MaxWidth(s.Percent(38)))).Tooltip(t.ServerName + " · " + label)
 			})
-			iconButton("close", 30, "关闭", func() { t.ToolOpen.Set(false) })
+			dialogCloseButton(func() { t.ToolOpen.Set(false) })
 		})
 		var search ui.Element
 		focus := ui.NewSignal(false)
@@ -234,7 +239,7 @@ func toolDrawer(app *App, t *TerminalTab) {
 				fav = app.favoriteTools.Get()
 			}
 			list := toolMatches(group, q, fav)
-			ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(colSidebar), s.Padding(18, 22, 24, 22))).Children(func() {
+			ui.ScrollView().TrackScroll(t.toolScroll).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(colSidebar), s.Padding(18, 22, 24, 22))).Children(func() {
 				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(22))).Children(func() {
 					if len(list) == 0 {
 						ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(54, 0), s.Align(s.Center), s.Gap(12))).Children(func() {

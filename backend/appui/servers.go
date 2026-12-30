@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -32,7 +33,8 @@ func serverManageView(a *App) ui.Element {
 			})
 			ui.Spacer()
 			// 更多（下拉：导入/导出、连接日志、状态监控、同步设置、偏好设置、应用简介）
-			ui.Box().Label("更多").Tooltip("更多").Children(func() { icon("more", 16, colText) }).Menu(func(m *ui.Menu) {
+			ui.Box().Label("更多").Tooltip("更多").Children(func() { icon("more", 16, colText) }).PopoverMenuButton(func(m *ui.Menu) {
+				styleMenu(m)
 				m.Item("导入/导出").OnClick(func() { a.ImportDialog.Set(true) })
 				m.Item("连接日志").OnClick(func() { a.openLogsDialog() })
 				m.Item("状态监控").OnClick(func() { a.openStatusDialog() })
@@ -40,11 +42,8 @@ func serverManageView(a *App) ui.Element {
 				m.Item("偏好设置").OnClick(func() { a.openPrefsDialog() })
 				m.Separator()
 				m.Item("应用简介").OnClick(func() { a.AboutDialog.Set(true) })
-			}).Style(s.Of(s.Height(32), s.Width(34), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Background(colBG),
-				s.BorderWidth(1), s.BorderColor(colBorder), s.Cursor(s.CursorPointer)))
-			ui.PrimaryButton("+ 添加服务器").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-				s.Background(colAccent), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).
-				OnClick(func() { a.openServerDialog(0) })
+			}).Style(s.Of(buttonStyle(btnDefault, btnRegular), s.Width(34), s.Padding(0)))
+			actionButton("+ 添加服务器", btnPrimary, btnRegular, func() { a.openServerDialog(0) })
 		})
 
 		// ---- 主体：左侧分组 + 右侧面板 ----
@@ -127,10 +126,7 @@ func serverManageView(a *App) ui.Element {
 							})
 						})
 						// 右侧：导出 Excel
-						ui.Button("导出 Excel").Disabled(func() bool { return len(a.filteredServersForBind()) == 0 }).
-							Style(s.Of(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.Radius(7),
-								s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-								s.Cursor(s.CursorPointer))).OnClick(a.exportServers)
+						dlgDefaultButton("导出 Excel", a.exportServers).Disabled(func() bool { return len(a.filteredServersForBind()) == 0 })
 					})
 
 					// 服务器表格
@@ -142,7 +138,7 @@ func serverManageView(a *App) ui.Element {
 									icon("folder-open", 64, colBorder)
 									ui.Text(a.emptyHint()).Style(subtleSt)
 									if strings.TrimSpace(a.Keyword.Get()) == "" {
-										dlgPrimaryButton("+ 添加第一台服务器", func() { a.openServerDialog(0) })
+										dlgPrimaryButton("+ 添加服务器", func() { a.openServerDialog(0) })
 									}
 
 								})
@@ -246,18 +242,16 @@ func (a *App) serverTable(selected *ui.Signal[int64]) {
 		case 5:
 			ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
 				if v.Type == "rdp" {
-					coloredToolButton("连接", colAccentHover, colAccentSoft,
-						s.LightDark(s.RGBA(34, 197, 94, 0.22), s.RGBA(52, 211, 153, 0.3)),
+					listButton("连接", btnSuccess,
 						func() { a.connectServer(v, "rdp") })
 				} else {
-					coloredToolButton("连接", colAccentHover, colAccentSoft,
-						s.LightDark(s.RGBA(34, 197, 94, 0.22), s.RGBA(52, 211, 153, 0.3)),
+					listButton("连接", btnSuccess,
 						func() { a.openTerminalTab(v.ID, v.Name) })
 				}
-				coloredToolButton("编辑", colInfoText, colInfoSoft, colInfoBorder, func() { a.openServerDialog(v.ID) })
-				ui.MenuButton("更多", func(m *ui.Menu) {
+				listButton("编辑", btnInfo, func() { a.openServerDialog(v.ID) })
+				actionMenu("更多", btnList, func(m *ui.Menu) {
 					m.Item("创建副本").OnClick(func() { a.cloneServer(v.ID) })
-					m.Item("删除").OnClick(func() { a.deleteServer(v.ID) })
+					m.Item("删除").Danger().OnClick(func() { a.deleteServer(v.ID) })
 				})
 			})
 		}
@@ -434,7 +428,11 @@ func (a *App) deleteGroup(id int64) {
 				a.refreshGroups()
 				a.refreshServers()
 				a.autoGitPush()
-				a.schedule(func() { a.GroupFilter.Set(0) })
+				a.schedule(func() {
+					if a.GroupFilter.Peek() == id {
+						a.selectGroup(0)
+					}
+				})
 			}
 		}()
 	})
@@ -478,7 +476,7 @@ func (a *App) deleteServer(id int64) {
 	}
 	srv := a.selectedServer(id)
 	ask := ui.NewSignal(true)
-	confirmDialog(ask, "删除服务器", "确定删除服务器「"+srv.Name+"」吗？此操作不可撤销。", "删除", func() {
+	confirmDialog(ask, "删除", "确定删除服务器「"+srv.Name+"」吗？此操作不可撤销。", "删除", func() {
 		go func() {
 			err := a.Client.Delete(withQuery("/api/servers", map[string]string{
 				"id": strconv.FormatInt(id, 10),
@@ -613,6 +611,17 @@ func radioRow(sel *ui.Signal[string], val, label string, onPick func()) ui.Eleme
 	})
 }
 
+const serverInputHeight float32 = 36
+
+var serverInputSt = s.Of(inputSt, s.Height(serverInputHeight))
+
+func serverInputRow(label string, content func()) {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
+		ui.Text(label).Style(s.Of(s.Width(96), s.FontSize(13), s.TextColor(colText)))
+		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(content)
+	})
+}
+
 // groupSelectField 与侧栏使用同一分组顺序，支持选择子分组。
 func groupSelectField(a *App, groupID *ui.Signal[string]) {
 	var opts, labels []string
@@ -625,16 +634,40 @@ func groupSelectField(a *App, groupID *ui.Signal[string]) {
 		}
 	}
 	visit(buildGroupTree(a.Groups.Peek(), nil, false)[0], 0)
-	dlgSelect(groupID, opts, labels, 260)
+	dlgSelect(groupID, opts, labels, 0).Style(s.Height(serverInputHeight)).Label("选择所属分组")
+}
+
+// 明文显示只在本次编辑期间有效，重新打开表单时默认隐藏。
+func serverPasswordInput(password *ui.Signal[string]) {
+	visible := ui.NewSignal(false)
+	label := func() string {
+		if visible.Get() {
+			return "隐藏密码"
+		}
+		return "查看密码"
+	}
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center))).Children(func() {
+		ui.TextInput(password).Placeholder("留空则保持原密码").Password(func() bool { return !visible.Get() }).Style(s.Of(serverInputSt, s.Padding(0, 38, 0, 10)))
+		ui.Box().Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
+			Style(s.Of(s.Position(s.Absolute), s.Right(3), s.Width(28), s.Height(26), s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSidebarHover)))).
+			OnClick(func() { visible.Set(!visible.Peek()) }).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if visible.Get() {
+					return iconEyeOffSVG
+				}
+				return iconEyeSVG
+			}).Style(s.Of(s.Width(17), s.Height(17), s.TextColor(colTextMuted)))
+		})
+	})
 }
 
 // serverForm 复刻 ServerFormDialog：80% 宽、label-width 96、连接类型/验证方式单选、名称+所属分组、IP+端口、用户名+密码/密钥。
 func serverForm(a *App, m *serverFormModel) {
-	ui.Dialog(a.ServerDialog, func(panel ui.Element) {
+	dialogWithClose(a.ServerDialog, func(panel ui.Element) {
 		isEditing := m.editing.Peek()
 		title := "添加服务器"
 		if isEditing {
-			title = "编辑服务器"
+			title = "编辑"
 		}
 		panel.Style(s.Of(s.Width(s.Percent(80)), s.MaxWidth(960), s.Padding(0), s.Gap(0), s.Radius(12),
 			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
@@ -667,40 +700,40 @@ func serverForm(a *App, m *serverFormModel) {
 				})
 			})
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
-				formRowWidth("服务器名称", 96, func() {
-					ui.TextInput(m.name).Placeholder("请输入服务器名称").Style(inputSt)
+				serverInputRow("服务器名称", func() {
+					ui.TextInput(m.name).Placeholder("请输入服务器名称").Style(serverInputSt)
 				})
-				formRowWidth("所属分组", 96, func() {
+				serverInputRow("所属分组", func() {
 					groupSelectField(a, m.groupID)
 				})
 			})
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
-				formRowWidth("IP地址", 96, func() {
-					ui.TextInput(m.host).Placeholder("请输入IP地址").Style(inputSt)
+				serverInputRow("IP地址", func() {
+					ui.TextInput(m.host).Placeholder("请输入IP地址").Style(serverInputSt)
 				})
-				formRowWidth("端口", 96, func() {
-					ui.TextInput(m.port).Placeholder("22").Style(inputSt)
+				serverInputRow("端口", func() {
+					ui.TextInput(m.port).Placeholder("22").Style(serverInputSt)
 				})
 			})
 			ui.Show(func() bool { return !(m.serverType.Get() == "ssh" && m.authMethod.Get() == "key") }, func() {
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {
-					formRowWidth("用户名", 96, func() {
-						ui.TextInput(m.username).Placeholder("请输入用户名").Style(inputSt)
+					serverInputRow("用户名", func() {
+						ui.TextInput(m.username).Placeholder("请输入用户名").Style(serverInputSt)
 					})
 					ui.Show(func() bool { return m.serverType.Get() == "rdp" || m.authMethod.Get() == "password" }, func() {
-						formRowWidth("密码", 96, func() {
-							ph := "请输入密码"
+						serverInputRow("密码", func() {
 							if isEditing {
-								ph = "留空则保持原密码"
+								serverPasswordInput(m.password)
+							} else {
+								ui.TextInput(m.password).Placeholder("请输入密码").Password(true).Style(serverInputSt)
 							}
-							ui.TextInput(m.password).Placeholder(ph).Password(true).Style(inputSt)
 						})
 					})
 				})
 			})
 			ui.Show(func() bool { return m.serverType.Get() == "ssh" && m.authMethod.Get() == "key" }, func() {
-				formRowWidth("用户名", 96, func() {
-					ui.TextInput(m.username).Placeholder("请输入用户名").Style(inputSt)
+				serverInputRow("用户名", func() {
+					ui.TextInput(m.username).Placeholder("请输入用户名").Style(serverInputSt)
 				})
 				formRowWidth("登录秘钥", 96, func() {
 					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
@@ -735,9 +768,7 @@ func serverForm(a *App, m *serverFormModel) {
 									})
 								}()
 							})
-							ui.Box().Style(s.Of(s.Height(32), s.Padding(0, 14), s.Radius(7), s.BorderWidth(1),
-								s.BorderStyle(s.Dashed), s.BorderColor(colBorder), s.Align(s.Center), s.Justify(s.Center),
-								s.Cursor(s.CursorPointer))).OnClick(func() {
+							dlgDefaultButton("点击上传私钥文件", func() {
 								go func() {
 									paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择私钥文件"})
 									if err != nil || len(paths) == 0 {
@@ -753,8 +784,6 @@ func serverForm(a *App, m *serverFormModel) {
 										toast("私钥已加载")
 									})
 								}()
-							}).Children(func() {
-								ui.Text("点击上传私钥文件").Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
 							})
 						})
 						ui.Show(func() bool { return len(m.localKeys.Get()) > 1 }, func() {
@@ -791,8 +820,7 @@ func serverForm(a *App, m *serverFormModel) {
 				})
 			})
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+		formFooter(func() {
 			dlgDefaultButton("取消", func() { a.ServerDialog.Set(false) })
 			dlgPrimaryButton("确定", func() {
 				nm := strings.TrimSpace(m.name.Peek())
@@ -876,25 +904,37 @@ func (m *groupFormModel) fill(a *App, id int64) {
 	m.parentID.Set(strconv.FormatInt(parent, 10))
 }
 
+func groupNameField(name *ui.Signal[string], limit int) {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(4))).Children(func() {
+			ui.Text("分组名称").Style(labelSt)
+			ui.Text("*").Style(s.TextColor(colDangerText))
+			if limit > 0 {
+				ui.Spacer()
+				ui.Text(func() string { return strconv.Itoa(utf8.RuneCountInString(name.Get())) + " / " + strconv.Itoa(limit) }).Style(subtleSt)
+			}
+		})
+		if limit > 0 {
+			ui.TextInput(name).Placeholder("如：运维").MaxLength(limit).Style(inputSt)
+		} else {
+			ui.TextInput(name).Placeholder("请输入分组名称").Style(inputSt)
+		}
+	})
+}
+
 func groupForm(a *App, m *groupFormModel) {
-	ui.Dialog(a.GroupDialog, func(panel ui.Element) {
+	dialogWithClose(a.GroupDialog, func(panel ui.Element) {
 		id := m.editing.Peek()
 		title := "添加分组"
 		if id > 0 {
 			title = "编辑分组"
 		}
-		panel.Style(s.Of(s.Width(420), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
-			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
-			ui.Text(title).Style(titleSt)
-		})
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(16))).Children(func() {
-			formRowWidth("分组名称", 80, func() {
-				ui.TextInput(m.name).Placeholder("请输入分组名称").Style(inputSt)
-			})
-			formRowWidth("父分组", 80, func() {
+		panel.Style(s.Of(dialogSt, s.Width(440), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92)), s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
+		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text(title).Style(titleSt) })
+		ui.Column().Style(s.Of(dialogBodySt, s.Gap(16))).Children(func() {
+			groupNameField(m.name, 0)
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+				ui.Text("父分组").Style(labelSt)
 				opts := []string{"0"}
 				labels := []string{"无（顶级分组）"}
 				for _, g := range a.Groups.Peek() {
@@ -904,11 +944,10 @@ func groupForm(a *App, m *groupFormModel) {
 					opts = append(opts, strconv.FormatInt(g.ID, 10))
 					labels = append(labels, g.Name)
 				}
-				dlgSelect(m.parentID, opts, labels, 260)
+				dlgSelect(m.parentID, opts, labels, 0)
 			})
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+		formFooter(func() {
 			dlgDefaultButton("取消", func() { a.GroupDialog.Set(false) })
 			dlgPrimaryButton("确定", func() {
 				nm := strings.TrimSpace(m.name.Peek())
@@ -928,7 +967,14 @@ func groupForm(a *App, m *groupFormModel) {
 					if err != nil {
 						return
 					}
-					a.refreshGroups()
+					a.schedule(func() {
+						// 本地编辑保留原编号，刷新后重新记录分组层级。
+						if method == "PUT" {
+							a.selectedGroupPath = nil
+						}
+						a.refreshGroups()
+					})
+
 					a.refreshServers()
 					a.autoGitPush()
 					a.schedule(func() {

@@ -79,7 +79,7 @@ func fileMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 	target.allowNew = true
 	previewOpen := ui.NewSignal(false)
 
-	toolDialogShell(panel, t, "本地迁移", func() {
+	toolDialogShell(panel, toolByID("file-migrate").Title, func() {
 		modeSwitchRow("迁移方式", mode, []string{"复制", "移动"}, true)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch))).Children(func() {
 			source.view()
@@ -115,7 +115,7 @@ func fileMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 					msg += fmt.Sprintf("\n另有 %d 项无法生成命令，将不会执行。", len(cmd.Skipped))
 				}
 				msg += "\n可先点「命令预览」查看完整 shell 命令。"
-				confirmDialog(ui.NewSignal(true), "确认"+verb, msg, "在终端执行", func() {
+				confirmDialog(ui.NewSignal(true), "在终端执行", msg, "在终端执行", func() {
 					t.runTerminalCommand(app, cmd.Command, true)
 				})
 			}).Disabled(func() bool {
@@ -130,7 +130,7 @@ func fileMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 	})
 
 	// 命令预览子窗（复刻 .file-migrate-command-preview-dialog）
-	ui.Dialog(previewOpen, func(p ui.Element) {
+	dialogWithClose(previewOpen, func(p ui.Element) {
 		p.Style(s.Of(toolDialogPanelStyle(), s.Width(s.Percent(80)), s.MaxWidth(s.Percent(80)), s.Height(0)))
 		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("命令预览").Style(titleSt) })
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10))).Children(func() {
@@ -157,15 +157,14 @@ func fileMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}
 			}
 			commandPreviewBox(text)
-		})
-		ui.Row().Style(dialogFooterSt).Children(func() {
-			dlgDefaultButton("复制命令", func() {
-				if cmd := previewCommand(mode.Peek(), source, target); cmd != "" {
-					ui.Current().WriteClipboard(cmd)
-					toast("命令已复制")
-				}
-			}).Disabled(func() bool { return previewCommand(mode.Peek(), source, target) == "" })
-			dlgPrimaryButton("关闭", func() { previewOpen.Set(false) })
+			moduleActions(func() {
+				dlgDefaultButton("复制命令", func() {
+					if cmd := previewCommand(mode.Peek(), source, target); cmd != "" {
+						ui.Current().WriteClipboard(cmd)
+						toast("命令已复制")
+					}
+				}).Disabled(func() bool { return previewCommand(mode.Peek(), source, target) == "" })
+			})
 		})
 	})
 }
@@ -411,7 +410,7 @@ func crossMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 					dlgTag("免密可用", colAccentHover, colAccentSoft)
 				}, func() {
 					ui.Show(func() bool { return otherSel.Get() != "" && trustVerified.Get() == 0 }, func() {
-						coloredToolButton("同步密钥", colWarningText, colWarningSoft, colBorder, syncKeys).
+						actionButton("同步密钥", btnWarning, btnToolbar, syncKeys).
 							Disabled(syncBusy.Get)
 					})
 				})
@@ -419,7 +418,7 @@ func crossMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 		})
 	}
 
-	toolDialogShell(panel, t, "跨服务器迁移", func() {
+	toolDialogShell(panel, toolByID("cross-server-migrate").Title, func() {
 		modeSwitchRow("迁移方式", mode, []string{"PUSH（当前 → 其他）", "PULL（其他 → 当前）"}, true)
 		ui.Dynamic(func() {
 			push := mode.Get() == 0
@@ -491,12 +490,10 @@ func crossMigrateDialog(app *App, t *TerminalTab, panel ui.Element) {
 					label = other.Host
 				}
 				text := fmt.Sprintf("复制已选 %d 项到「%s」的「%s」。", len(items), label, dest)
-				title := "确认复制"
 				if !push {
 					text = fmt.Sprintf("从「%s」拉取已选 %d 项到当前服务器的「%s」。", label, len(items), dest)
-					title = "确认拉取"
 				}
-				confirmDialog(ui.NewSignal(true), title, text+"\n\n"+command, "在终端执行", func() {
+				confirmDialog(ui.NewSignal(true), "在终端执行", text+"\n\n"+command, "在终端执行", func() {
 					go func() {
 						var resp struct {
 							Message string `json:"message"`
@@ -669,7 +666,7 @@ func batchReplaceDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 			summary += "\n" + strings.Join(names, "、") + suffix
 		}
-		confirmDialog(ui.NewSignal(true), "确认批量替换", summary, "替换", func() {
+		confirmDialog(ui.NewSignal(true), "开始替换", summary, "替换", func() {
 			go func() {
 				var resp struct {
 					Message string   `json:"message"`
@@ -703,7 +700,7 @@ func batchReplaceDialog(app *App, t *TerminalTab, panel ui.Element) {
 		})
 	}
 
-	toolDialogShell(panel, t, "批量替换", func() {
+	toolDialogShell(panel, toolByID("batch-replace").Title, func() {
 		modeSwitchRow("替换方式", mode, []string{"文件名替换", "文件内容替换"}, false)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch))).Children(func() {
 			browse.view()
@@ -743,7 +740,7 @@ func selectedPanel(t *TerminalTab, selected *ui.Signal[[]FileItem], openFile fun
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
 			ui.Text("双击文件可在本地打开查看").Style(subtleSt)
-			toolLink("清空", colDangerText, func() { selected.Set(nil) }).
+			listButton("清空", btnDanger, func() { selected.Set(nil) }).
 				Disabled(func() bool { return len(selected.Get()) == 0 })
 		})
 		ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8))).Children(func() {
@@ -766,7 +763,7 @@ func selectedPanel(t *TerminalTab, selected *ui.Signal[[]FileItem], openFile fun
 									ui.Text(f.Name).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.SingleLine(true), s.Width(s.Fill)))
 									ui.Text(f.Path).Style(s.Of(monoSt, s.FontSize(10), s.TextColor(colTextMuted), s.SingleLine(true), s.Width(s.Fill)))
 								})
-								toolLink("移除", colDangerText, func() {
+								listButton("移除", btnDanger, func() {
 									next := make([]FileItem, 0, len(selected.Peek()))
 									for _, v := range selected.Peek() {
 										if v.Path != f.Path {
@@ -842,9 +839,9 @@ func ruleField(label string, value *ui.Signal[string], placeholder string) {
 func registerReplacePreviewDialog(app *App, open *ui.Signal[bool], items *ui.Signal[[]terminal.ReplacePreviewItem],
 	mode *ui.Signal[int], rules *ui.Signal[[]*replaceRule]) {
 	active := ui.NewSignal("")
-	ui.Dialog(open, func(panel ui.Element) {
+	dialogWithClose(open, func(panel ui.Element) {
 		panel.Style(toolDialogPanelStyle())
-		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("替换预览").Style(titleSt) })
+		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("预览").Style(titleSt) })
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16, 20), s.Gap(12))).Children(func() {
 			list := items.Get()
 			if len(list) == 0 {
@@ -865,9 +862,6 @@ func registerReplacePreviewDialog(app *App, open *ui.Signal[bool], items *ui.Sig
 			} else {
 				filenamePreviewList(list, pairs)
 			}
-		})
-		ui.Row().Style(dialogFooterSt).Children(func() {
-			dlgPrimaryButton("关闭", func() { open.Set(false) })
 		})
 		// 默认选中第一个「将变更」项
 		list := items.Peek()

@@ -4,6 +4,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,21 +14,42 @@ import (
 const composeDefault = "/data/tools/docker-compose-root"
 
 func composeActions(status string) []string {
-	var labels []string
-	if status != "up" && status != "partial" {
-		labels = append(labels, "试运行", "UP")
+	switch status {
+	case "stopped":
+		return []string{"Start", "Down", "Build"}
+	case "up", "partial":
+		return []string{"Down", "Stop", "Build"}
+	case "down":
+		return []string{"试运行", "UP", "Build"}
+	case "unknown":
+		return []string{"试运行", "UP", "Down", "Start", "Stop", "Build"}
+	default:
+		return []string{"试运行", "UP", "Down", "Build"}
 	}
-	if status != "down" {
-		labels = append(labels, "Down")
-	}
-	if status == "stopped" || status == "unknown" {
-		labels = append(labels, "Start")
-	}
-	if status == "up" || status == "partial" || status == "unknown" {
-		labels = append(labels, "Stop")
-	}
-	return append(labels, "Build")
 }
+
+func composeButtons(status string, onAction func(string)) {
+	ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+		for _, label := range composeActions(status) {
+			run := func() {
+				onAction(label)
+			}
+			kind := btnDefault
+			switch label {
+			case "UP", "Start":
+				kind = btnSuccess
+			case "Down":
+				kind = btnWarning
+			case "Stop":
+				kind = btnDanger
+			case "Build":
+				kind = btnInfo
+			}
+			listButton(label, kind, run)
+		}
+	})
+}
+
 func composeCommand(file, label string) string {
 	sub := map[string]string{"试运行": "up", "UP": "up -d", "Down": "down", "Start": "start", "Stop": "stop", "Build": "build"}[label]
 	if sub == "" || !path.IsAbs(file) || strings.ContainsAny(file, "\r\n\x00") {
@@ -89,9 +111,9 @@ func dockerFolder(a *App, sid, start string, choose func(string)) {
 	}()
 
 	dialogFrameContract(dialogFrameOpts{
-		open: open, title: "选择 Compose 根路径", width: pctW(60), height: 78, bodyPad: 12,
+		open: open, title: "选择文件夹", width: pctW(60), height: 78, bodyPad: 12,
 		body: func() { b.view() },
-		footer: func() {
+		actions: func() {
 			ui.Text(func() string {
 				if v := b.path.Get(); v != "" {
 					return "当前目录：" + v
@@ -108,56 +130,72 @@ func dockerFolder(a *App, sid, start string, choose func(string)) {
 	})
 }
 
+// 先从本地 SQLite 读取已保存的路径，再允许首次搜索，避免默认值覆盖用户设置。
+func composeRootSetting(a *App, serverID int64) (*ui.Signal[string], func()) {
+	if serverID <= 0 {
+		return ui.NewSignal(composeDefault), func() {}
+	}
+	var resp struct{ Root string }
+	err := a.Client.Get(withQuery("/api/compose-root", map[string]string{
+		"server_id": strconv.FormatInt(serverID, 10),
+	}), &resp)
+	if err != nil {
+		a.postError(err)
+	}
+	saved := composeDefault
+	if path.IsAbs(resp.Root) {
+		saved = normRemoteDir(resp.Root)
+	}
+	root := ui.NewSignal(saved)
+	var cancel func()
+	save := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		raw := strings.TrimSpace(root.Peek())
+		if !path.IsAbs(raw) {
+			return
+		}
+		dir := normRemoteDir(raw)
+		if dir == saved {
+			return
+		}
+		if err := a.Client.Post("/api/compose-root", map[string]any{"server_id": serverID, "root": dir}, nil); err != nil {
+			a.postError(err)
+			return
+		}
+		saved = dir
+	}
+	ui.Watch(root.Get, func(value, _ string) {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		if value != saved && path.IsAbs(strings.TrimSpace(value)) {
+			cancel = ui.Current().After(600*time.Millisecond, save)
+		}
+	})
+	ui.OnCleanup(save)
+	return root, save
+}
+
 func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 	sid := t.SessionID
-	root := ui.NewSignal(composeDefault)
-	activeRoot := ui.NewSignal(composeDefault)
+	root, saveRoot := composeRootSetting(a, t.ServerID)
+	activeRoot := ui.NewSignal(root.Peek())
 	filter := ui.NewSignal("")
 	files := ui.NewSignalFunc([]terminal.DockerComposeFile{}, nil)
 	status := ui.NewSignal("")
 	searched := ui.NewSignal(false)
-	loaded := false
 	var seq int
-
-	// 读取后端保存的根路径（参考 /compose-root）
-	if t.ServerID > 0 {
-		go func() {
-			var resp struct {
-				Root string `json:"root"`
-			}
-			err := a.Client.Get(withQuery("/api/compose-root", map[string]string{
-				"server_id": strconv.FormatInt(t.ServerID, 10),
-			}), &resp)
-			a.schedule(func() {
-				if err != nil || t.SessionID != sid {
-					return
-				}
-				loaded = true
-				if v := strings.TrimSpace(resp.Root); v != "" && !searched.Peek() && status.Peek() == "" {
-					root.Set(v)
-					activeRoot.Set(v)
-				}
-			})
-		}()
-	}
-
-	saveRoot := func(dir string) {
-		if t.ServerID <= 0 {
-			return
-		}
-		go func() {
-			err := a.Client.Post("/api/compose-root", map[string]any{"server_id": t.ServerID, "root": dir}, nil)
-			a.postError(err)
-		}()
-	}
-
 	load := func(fresh bool) {
 		if sid == "" {
 			status.Set("请先连接服务器")
 			return
 		}
 		dir := normRemoteDir(root.Peek())
-		if !path.IsAbs(dir) {
+		if !path.IsAbs(strings.TrimSpace(root.Peek())) {
 			toast("请输入绝对路径")
 			return
 		}
@@ -167,9 +205,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 		filter.Set("")
 		root.Set(dir)
 		activeRoot.Set(dir)
-		if fresh || loaded {
-			saveRoot(dir)
-		}
+		saveRoot()
 		q := map[string]string{"session_id": sid, "root": dir}
 		if fresh {
 			q["fresh"] = "1"
@@ -223,7 +259,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 		dlgToolbar(func() {
 			ui.Row().Style(s.Of(s.Height(32), s.Grow(1), s.MinWidth(120), s.Radius(8), s.Align(s.Center),
 				s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Clip))).Children(func() {
-				ui.Box().Style(s.Of(s.Height(s.Fill), s.Padding(0, 12), s.Align(s.Center), s.Shrink(0),
+				ui.Box().Style(s.Of(s.Height(s.Fill), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0),
 					s.Background(colMuted), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colBorder))).Children(func() {
 					ui.Text("根路径").Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
 				})
@@ -242,6 +278,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 		// 过滤行：过滤 Compose 路径… + n / total
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Shrink(0))).Children(func() {
 			dlgSearchInput(filter, "过滤 Compose 路径…", 0)
+			dlgDefaultButton("刷新", search)
 			ui.Dynamic(func() {
 				list := files.Get()
 				kw := strings.TrimSpace(filter.Get())
@@ -300,28 +337,9 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 						}
 						ui.Textf("%d / %d", f.Running, f.Total).Style(s.Of(s.FontSize(13), s.TextColor(color)))
 					case 4:
-						ui.Row().Style(s.Of(s.Gap(3), s.Align(s.Center), s.Justify(s.Center), s.Wrap(true))).Children(func() {
-							for _, label := range composeActions(f.Status) {
-								run := func() {
-									cmd := composeCommand(f.Path, label)
-									confirmDialog(ui.NewSignal(true), "Compose · "+label, "将在终端执行并关闭 Docker 管理窗口。\n"+cmd, "执行", func() { dockerTerminal(t, sid, cmd) })
-								}
-								fg, bg := colText, colSurface
-								switch label {
-								case "试运行":
-									fg, bg = colText, colSurface
-								case "UP":
-									fg, bg = colAccentWhite, colAccent
-								case "Down":
-									fg, bg = colAccentWhite, colWarningText
-								case "Start":
-									fg, bg = colAccentWhite, colAccentHover
-								case "Stop":
-									fg, bg = colAccentWhite, colDangerText
-								}
-								coloredToolButton(label, fg, bg, bg, run).Style(s.Of(s.Padding(0, 6), s.MinWidth(38),
-									s.FontSize(12), s.MinHeight(26), s.Radius(6)))
-							}
+						composeButtons(f.Status, func(label string) {
+							cmd := composeCommand(f.Path, label)
+							confirmDialog(ui.NewSignal(true), label, "将在终端执行并关闭 Docker 管理窗口。\n"+cmd, "执行", func() { dockerTerminal(t, sid, cmd) })
 						})
 					}
 				}).Label("Compose 文件")

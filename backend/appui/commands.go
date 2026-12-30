@@ -1,7 +1,6 @@
 package appui
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,19 +17,6 @@ const (
 	maxQuickGroupName   = 10
 	maxQuickCommandName = 30
 )
-
-// qcLinkButton 参考 el-button link：无边框、无底色、主色/危险色文字。
-func qcLinkButton(label string, color s.Color, onClick func()) ui.Element {
-	hover := ui.NewSignal(false)
-	return ui.Button(label).Style(s.Of(s.Background(s.Transparent), s.BorderWidth(0), s.Height(24),
-		s.Padding(0, 6), s.FontSize(12), s.Radius(5), s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			if hover.Get() {
-				return s.Of(s.TextColor(color), s.Background(colMuted))
-			}
-			return s.Of(s.TextColor(color), s.Background(s.Transparent))
-		}))).OnHover(hover.Set).OnClick(onClick)
-}
 
 // qcPanel 参考 .quick-cmd-groups / .quick-cmd-main：10 圆角、1px 边框的面板。
 // 由父行 s.Align(s.Stretch) 拉伸到整高。
@@ -257,7 +243,7 @@ func quickCommandDialog(a *App) {
 		}
 	}
 	deleteCommand := func(v quickCommandItem) {
-		confirmDialog(ui.NewSignal(true), "删除常用指令", "确定删除「"+v.Name+"」？", "删除", func() {
+		confirmDialog(ui.NewSignal(true), "删除", "确定删除「"+v.Name+"」？", "删除", func() {
 			save("DELETE", commandPath+"?id="+strconv.FormatInt(v.ID, 10), nil, nil, nil)
 		})
 	}
@@ -273,13 +259,12 @@ func quickCommandDialog(a *App) {
 		target.runCommand(v.Command)
 		a.QuickCmdDialog.Set(false)
 	}
-	filtered := func() []quickCommandItem {
-		gid := selected.Peek()
+	filtered := func(gid int64, all []quickCommandItem) []quickCommandItem {
 		if gid <= 0 {
 			return nil
 		}
 		out := make([]quickCommandItem, 0)
-		for _, v := range cmds.Peek() {
+		for _, v := range all {
 			if v.GroupID == gid {
 				out = append(out, v)
 			}
@@ -301,12 +286,15 @@ func quickCommandDialog(a *App) {
 		})
 		return out
 	}
+	var scroll *ui.ScrollState
+	var scrollGroup int64
+	var lastSave chan struct{}
 	reorder := func(fromID, targetID int64, after bool) {
 		gid := selected.Peek()
 		if gid <= 0 || fromID == targetID {
 			return
 		}
-		list := filtered()
+		list := filtered(gid, cmds.Peek())
 		order := make([]int64, 0, len(list))
 		for _, v := range list {
 			order = append(order, v.ID)
@@ -330,25 +318,34 @@ func quickCommandDialog(a *App) {
 			toIdx = len(removed)
 		}
 		next := slices.Insert(removed, toIdx, fromID)
-		// 乐观更新本地排序，避免拖拽后闪烁
-		updated := slices.Clone(cmds.Peek())
+		if slices.Equal(order, next) {
+			return
+		}
+		positions := make(map[int64]int, len(next))
 		for i, id := range next {
-			for j := range updated {
-				if updated[j].ID == id {
-					updated[j].SortOrder = i
-					break
-				}
+			positions[id] = i
+		}
+		updated := slices.Clone(cmds.Peek())
+		for i := range updated {
+			if pos, ok := positions[updated[i].ID]; ok {
+				updated[i].SortOrder = pos
 			}
 		}
 		cmds.Set(updated)
+		// 连续拖动按松手顺序写入，避免旧顺序覆盖新顺序。
+		prev, done := lastSave, make(chan struct{})
+		lastSave = done
 		go func() {
-			err := a.Client.Post(commandPath+"/reorder", map[string]any{"group_id": gid, "ids": next}, nil)
-			a.schedule(func() {
-				if err != nil {
+			defer close(done)
+			if prev != nil {
+				<-prev
+			}
+			if err := a.Client.Post(commandPath+"/reorder", map[string]any{"group_id": gid, "ids": next}, nil); err != nil {
+				a.schedule(func() {
 					toast("保存排序失败: " + err.Error())
-				}
-				load()
-			})
+					load()
+				})
+			}
 		}()
 	}
 
@@ -361,7 +358,7 @@ func quickCommandDialog(a *App) {
 				// 左：分组面板（200px，sidebar 底）
 				qcPanel(colSidebar, s.Width(200), s.Shrink(0)).Children(func() {
 					qcPanelHead("分组", func() {
-						qcLinkButton("＋ 添加", colAccent, func() { openGroupForm(nil) })
+						listButton("＋ 添加", btnSuccess, func() { openGroupForm(nil) })
 					})
 					ui.Dynamic(func() {
 						if loading.Get() {
@@ -384,29 +381,27 @@ func quickCommandDialog(a *App) {
 										}
 									}
 									active := func() bool { return selected.Get() == g.ID }
-									ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(36), s.Padding(8, 10), s.Gap(6),
+									ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(36), s.Shrink(0), s.Padding(0, 10), s.Gap(6),
 										s.Align(s.Center), s.Radius(8), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 											if active() || hover.Get() {
 												return s.Background(colAccentSoft)
 											}
 											return s.Background(s.Transparent)
 										}))).OnHover(hover.Set).OnClick(func() { selected.Set(g.ID) }).Children(func() {
-										ui.Text(g.Name).Style(s.Of(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+										ui.Text(g.Name).Tooltip(g.Name).Style(s.Of(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true),
 											s.Dynamic(func() s.Attr {
 												if active() {
 													return s.Of(s.TextColor(colAccentHover), s.FontWeight(s.Semibold))
 												}
 												return s.TextColor(colText)
 											})))
-										ui.Dynamic(func() {
-											if hover.Get() || active() {
-												ui.Row().Style(s.Of(s.Gap(2), s.Align(s.Center), s.Shrink(0))).Children(func() {
-													qcIconAction("edit", "编辑分组", colTextMuted, func() { openGroupForm(&g) })
-													qcIconAction("delete", "删除分组", colDangerText, func() { deleteGroup(g) })
-												})
-												return
-											}
-											ui.Text(strconv.Itoa(count)).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.Shrink(0)))
+										ui.Row().Style(s.Of(s.Width(46), s.Height(22), s.Shrink(0), s.Align(s.Center), s.Justify(s.End), s.Gap(2))).Children(func() {
+											ui.Show(func() bool { return hover.Get() || active() }, func() {
+												qcIconAction("edit", "编辑分组", colTextMuted, func() { openGroupForm(&g) })
+												qcIconAction("delete", "删除分组", colDangerText, func() { deleteGroup(g) })
+											}, func() {
+												ui.Text(strconv.Itoa(count)).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
+											})
 										})
 									})
 								}
@@ -419,9 +414,9 @@ func quickCommandDialog(a *App) {
 					// 工具条：左侧提示 + 右侧「添加指令」
 					ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 12, 0, 12), s.Gap(12), s.Align(s.Center),
 						s.Justify(s.SpaceBetween), s.Shrink(0))).Children(func() {
-						ui.Text("双击或点击执行可在终端中运行，拖拽左侧手柄可调整顺序").
+						ui.Text("拖动调整顺序，双击指令或点「执行」运行").
 							Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))).
-							Tooltip("双击或点击执行可在终端中运行，拖拽左侧手柄可调整顺序")
+							Tooltip("拖动调整顺序，双击指令或点「执行」运行")
 						dlgPrimaryButton("＋ 添加指令", func() { openCommandForm(nil) }).Disabled(func() bool {
 							return selected.Get() <= 0
 						})
@@ -435,80 +430,18 @@ func quickCommandDialog(a *App) {
 							dlgEmpty("请先添加分组")
 							return
 						}
-						list := filtered()
+						list := filtered(gid, cmds.Get())
 						if len(list) == 0 {
 							dlgEmpty("当前分组暂无指令")
 							return
 						}
-						ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(4, 12, 12, 12))).Children(func() {
-							ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
-								for _, v := range list {
-									v := v
-									hover := ui.NewSignal(false)
-									dropBefore, dropAfter := ui.NewSignal(false), ui.NewSignal(false)
-									var row ui.Element
-									row = ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Align(s.Center),
-										s.Radius(8), s.BorderWidth(1), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
-											switch {
-											case dropBefore.Get():
-												return s.Of(s.Background(colAccentSoft), s.BorderColor(colAccent),
-													s.BorderWidth(2, 1, 1, 1))
-											case dropAfter.Get():
-												return s.Of(s.Background(colAccentSoft), s.BorderColor(colAccent),
-													s.BorderWidth(1, 1, 2, 1))
-											case hover.Get():
-												return s.Of(s.Background(colAccentSoft), s.BorderColor(colAccent))
-											}
-											return s.Of(s.Background(colSurface), s.BorderColor(colBorder))
-										}))).OnHover(hover.Set).OnDrop(func(src quickCommandItem, _ ui.Point) {
-										after := dropAfter.Peek()
-										dropBefore.Set(false)
-										dropAfter.Set(false)
-										hover.Set(false)
-										if src.ID != v.ID {
-											reorder(src.ID, v.ID, after)
-										}
-									}).OnDragOver(func(src quickCommandItem, over bool) {
-										if !over {
-											dropBefore.Set(false)
-											dropAfter.Set(false)
-										}
-									}).OnDragMove(func(src quickCommandItem, at ui.Point) {
-										if src.ID == v.ID {
-											return
-										}
-										b := row.Bounds()
-										mid := b.Y + b.H/2
-										dropBefore.Set(at.Y < mid)
-										dropAfter.Set(at.Y >= mid)
-									}).OnPointer(func(e ui.PointerEvent) {
-										if e.Kind == ui.PointerPress && e.Button == 0 && e.Clicks == 2 {
-											run(v)
-										}
-									})
-									row.Children(func() {
-										// 拖拽手柄（参考 .quick-cmd-item-drag：20px、ns-resize 光标）
-										ui.Box().Style(s.Of(s.Width(20), s.Height(28), s.Shrink(0), s.Align(s.Center),
-											s.Justify(s.Center), s.Cursor(s.CursorResizeNS))).Tooltip("拖拽排序").
-											Drag(v).Children(func() { icon("rank", 15, colTextMuted) })
-										ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(4))).Children(func() {
-											ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText), s.SingleLine(true)))
-											ui.Text(v.Command).Style(s.Of(monoSt, s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true))).
-												Tooltip(v.Command)
-										})
-										qcLinkButton("执行", colAccentHover, func() { run(v) })
-										qcLinkButton("编辑", colAccentHover, func() { openCommandForm(&v) })
-										qcLinkButton("删除", colDangerText, func() { deleteCommand(v) })
-									})
-								}
-							})
-						})
+						if scroll == nil || scrollGroup != gid {
+							scroll, scrollGroup = ui.NewScrollState(), gid
+						}
+						quickCommandRows(list, scroll, reorder, run, openCommandForm, deleteCommand)
 					})
 				})
 			})
-		},
-		footer: func() {
-			dlgPrimaryButton("关闭", func() { a.QuickCmdDialog.Set(false) })
 		},
 	})
 
@@ -520,18 +453,13 @@ func quickCommandDialog(a *App) {
 				if editingCmd.Get() > 0 {
 					return "编辑分组"
 				}
-				return "添加分组"
+				return "添加"
 			}).Style(titleSt)
 		},
 		body: func() {
-			qcField("名称", true, func() {
-				ui.TextInput(formName).Placeholder("如：运维").MaxLength(maxQuickGroupName).Style(qcInputStyle())
-				ui.Text(func() string {
-					return fmt.Sprintf("%d / %d", utf8.RuneCountInString(formName.Get()), maxQuickGroupName)
-				}).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.TextAlign(s.End), s.Width(s.Fill)))
-			})
+			groupNameField(formName, maxQuickGroupName)
 		},
-		footer: func() {
+		actions: func() {
 			dlgDefaultButton("取消", func() { groupFormOpen.Set(false) })
 			dlgPrimaryButton("保存", saveGroup).Disabled(busy.Get)
 		},
@@ -543,9 +471,9 @@ func quickCommandDialog(a *App) {
 		header: func() {
 			ui.Text(func() string {
 				if editingCmd.Get() > 0 {
-					return "编辑常用指令"
+					return "编辑"
 				}
-				return "添加常用指令"
+				return "添加指令"
 			}).Style(titleSt)
 		},
 		body: func() {
@@ -563,7 +491,7 @@ func quickCommandDialog(a *App) {
 					Style(s.Of(qcInputStyle(), s.Height(0), s.MinHeight(96), s.Padding(8, 10)))
 			})
 		},
-		footer: func() {
+		actions: func() {
 			dlgDefaultButton("取消", func() { cmdFormOpen.Set(false) })
 			dlgPrimaryButton("保存", saveCommand).Disabled(busy.Get)
 		},

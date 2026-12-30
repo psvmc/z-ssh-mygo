@@ -6,6 +6,7 @@ import (
 	"golang.org/x/text/language"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -171,31 +172,43 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 		groupServerRow(a, n.Server, depth)
 		return
 	}
-	indent := float32(4 + depth*16)
+	indent := float32(depth * 16)
 	collapsed := ui.NewSignal(false)
 	isSelected := func() bool { return a.GroupFilter.Get() == n.ID }
-	ui.Row().Style(s.Of(s.Height(34), s.Padding(0, 6, 0, indent), s.Radius(6), s.Gap(6), s.Align(s.Center),
+	row := ui.Row().Style(s.Of(s.Height(34), s.Padding(0, 6, 0, indent), s.Radius(6), s.Gap(6), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if isSelected() {
 				return s.Background(colAccentSoft)
 			}
 			return s.Background(s.Transparent)
-		}))).ContextMenu(func(m *ui.Menu) {
+		}))).PopoverMenu(func(m *ui.Menu) {
+		styleMenu(m)
 		if n.ID == 0 {
 			return
 		}
 		m.Item("编辑").OnClick(func() { a.openGroupDialog(n.ID) })
 		m.Item("删除").Danger().OnClick(func() { a.deleteGroup(n.ID) })
-	}).OnClick(func() { a.GroupFilter.Set(n.ID); a.saveLayout() }).Children(func() {
+	}).OnClick(func() { a.selectGroup(n.ID) }).Children(func() {
+		slot := s.Of(s.Width(18), s.Height(22), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))
 		if len(n.Children) > 0 {
-			ui.Text(func() string {
+			action := func() string {
 				if collapsed.Get() {
-					return "›"
+					return "展开" + n.Name
 				}
-				return "⌄"
-			}).Style(s.Of(s.Width(14), s.TextColor(colTextMuted))).OnClick(func() { collapsed.Set(!collapsed.Peek()) })
+				return "折叠" + n.Name
+			}
+			ui.ButtonBase().Label(action).Tooltip(action).Style(s.Of(slot, s.Radius(5),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(colOverlaySubtle)))).
+				OnClick(func() { collapsed.Set(!collapsed.Peek()) }).Children(func() {
+				ui.Icon(func() *ui.SVG {
+					if collapsed.Get() {
+						return iconChevronRightSVG
+					}
+					return iconChevronDownSVG
+				}).Style(s.Of(s.Width(16), s.Height(16), s.FontSize(16), s.TextColor(colTextMuted)))
+			})
 		} else {
-			ui.Box().Style(s.Width(14))
+			ui.Box().Style(slot)
 		}
 		ui.Icon(func() *ui.SVG { return svgByName("folder") }).Style(s.Of(s.Width(14), s.Height(14), s.FontSize(14),
 			s.Dynamic(func() s.Attr {
@@ -213,6 +226,9 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 			})))
 		ui.Text("(" + strconv.Itoa(n.ServerCount) + ")").Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted)))
 	})
+	if n.ID != 0 && a.GroupFilter.Peek() == n.ID {
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+	}
 	if len(n.Children) > 0 {
 		ui.Show(func() bool { return !collapsed.Get() }, func() {
 			for _, c := range n.Children {
@@ -226,7 +242,8 @@ func groupServerRow(a *App, srv ServerItem, depth int) {
 	indent := float32(4 + depth*16)
 	ui.Row().Style(s.Of(s.Height(30), s.Padding(0, 6, 0, indent), s.Radius(6), s.Gap(6), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent))).
-		ContextMenu(func(m *ui.Menu) {
+		PopoverMenu(func(m *ui.Menu) {
+			styleMenu(m)
 			m.Item("打开").OnClick(func() { a.connectRow(srv) })
 			m.Item("编辑").OnClick(func() { a.openServerDialog(srv.ID) })
 			m.Item("删除").Danger().OnClick(func() { a.deleteServer(srv.ID) })
@@ -245,10 +262,72 @@ type layoutPrefs struct {
 	FavoriteTools []string `json:",omitempty"`
 	Width         float32
 	GroupID       int64
+	GroupPath     []string `json:",omitempty"`
+}
+
+func groupPath(groups []GroupItem, id int64) []string {
+	var path []string
+	for id > 0 {
+		if len(path) >= len(groups) {
+			return nil
+		}
+		found := false
+		for _, g := range groups {
+			if g.ID == id {
+				path = append(path, g.Name)
+				id = g.ParentID
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil
+		}
+	}
+	slices.Reverse(path)
+	return path
+}
+
+func (a *App) selectGroup(id int64) {
+	a.GroupFilter.Set(id)
+	a.selectedGroupPath = groupPath(a.Groups.Peek(), id)
+	a.saveLayout()
+}
+
+func (a *App) applyGroups(list []GroupItem) {
+	a.Groups.Set(list)
+	id := a.GroupFilter.Peek()
+	if id == 0 {
+		return
+	}
+	current := groupPath(list, id)
+	if len(current) > 0 && slices.Equal(current, a.selectedGroupPath) {
+		return
+	}
+	// 同步或导入可重建编号。按完整层级匹配，避免同名子分组串选。
+	if len(a.selectedGroupPath) > 0 {
+		var match int64
+		for _, g := range list {
+			if g.Name == a.selectedGroupPath[len(a.selectedGroupPath)-1] && slices.Equal(groupPath(list, g.ID), a.selectedGroupPath) {
+				if match != 0 {
+					a.selectGroup(0)
+					return
+				}
+				match = g.ID
+			}
+		}
+		a.selectGroup(match)
+		return
+	}
+	if len(current) > 0 {
+		a.selectGroup(id)
+		return
+	}
+	a.selectGroup(0)
 }
 
 func (a *App) saveLayout() {
-	data, _ := json.Marshal(layoutPrefs{Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(), FavoriteTools: a.favoriteTools.Peek()})
+	data, _ := json.Marshal(layoutPrefs{Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(), GroupPath: a.selectedGroupPath, FavoriteTools: a.favoriteTools.Peek()})
 	if err := os.WriteFile(filepath.Join(database.DataDir(), "mygo-layout.json"), data, 0600); err != nil {
 		toastError(err)
 	}

@@ -211,7 +211,7 @@ func toolByID(id string) *toolSpec {
 // registerTerminalDialogs 注册工具抽屉与各工具的独立对话框。
 func registerTerminalDialogs(app *App, t *TerminalTab) {
 	toolDrawer(app, t)
-	ui.DialogFor(t.dialogOpen, func(id string, panel ui.Element) {
+	dialogForWithClose(t.dialogOpen, func(id string, panel ui.Element) {
 		switch id {
 		case "file-migrate":
 			fileMigrateDialog(app, t, panel)

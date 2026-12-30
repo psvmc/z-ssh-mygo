@@ -97,21 +97,22 @@ type App struct {
 	win    *mygo.Window
 	post   func(func())
 
-	ActiveTab     *ui.Signal[string]
-	TerminalTabs  *ui.Signal[[]*TerminalTab]
-	Groups        *ui.Signal[[]GroupItem]
-	Servers       *ui.Signal[[]ServerItem]
-	GroupFilter   *ui.Signal[int64]
-	Sidebar       *ui.Signal[float32]
-	favoriteTools *ui.Signal[[]string]
-	ServerSort    *ui.Signal[ui.SortOrder]
-	Keyword       *ui.Signal[string]
-	TypeFilter    *ui.Signal[string]
-	Logs          *ui.Signal[[]LogItem]
-	Statuses      *ui.Signal[[]StatusItem]
-	Settings      *ui.Signal[SettingsData]
-	Version       *ui.Signal[string]
-	Maximized     *ui.Signal[bool]
+	ActiveTab         *ui.Signal[string]
+	TerminalTabs      *ui.Signal[[]*TerminalTab]
+	Groups            *ui.Signal[[]GroupItem]
+	Servers           *ui.Signal[[]ServerItem]
+	GroupFilter       *ui.Signal[int64]
+	selectedGroupPath []string
+	Sidebar           *ui.Signal[float32]
+	favoriteTools     *ui.Signal[[]string]
+	ServerSort        *ui.Signal[ui.SortOrder]
+	Keyword           *ui.Signal[string]
+	TypeFilter        *ui.Signal[string]
+	Logs              *ui.Signal[[]LogItem]
+	Statuses          *ui.Signal[[]StatusItem]
+	Settings          *ui.Signal[SettingsData]
+	Version           *ui.Signal[string]
+	Maximized         *ui.Signal[bool]
 
 	ServerDialog   *ui.Signal[bool]
 	ServerEditing  *ui.Signal[int64]
@@ -188,6 +189,7 @@ func (a *App) restoreLayoutAtStartup() {
 	}
 	a.Sidebar.Set(max(180, min(480, pref.Width)))
 	a.GroupFilter.Set(pref.GroupID)
+	a.selectedGroupPath = pref.GroupPath
 	a.favoriteTools.Set(pref.FavoriteTools)
 }
 
@@ -385,15 +387,7 @@ func (a *App) refreshGroups() {
 			return
 		}
 		a.schedule(func() {
-			a.Groups.Set(list)
-			if id := a.GroupFilter.Peek(); id != 0 {
-				for _, g := range list {
-					if g.ID == id {
-						return
-					}
-				}
-				a.GroupFilter.Set(0)
-			}
+			a.applyGroups(list)
 		})
 	}()
 }
@@ -569,7 +563,7 @@ func (a *App) openServiceStatsDialog(t *TerminalTab) {
 		return
 	}
 	child := &App{Client: a.Client, Maximized: ui.NewSignal(false), statsTarget: t, Settings: ui.NewSignal(a.Settings.Peek())}
-	w := mygo.NewWindow(mygo.WindowOptions{Title: "服务状态监控 · " + t.ServerName, Width: 1180, Height: 640, Frameless: true, MinWidth: 820, MinHeight: 440, Content: ui.View(child.statsView)})
+	w := mygo.NewWindow(mygo.WindowOptions{Title: "服务统计 · " + t.ServerName, Width: 1180, Height: 640, Frameless: true, MinWidth: 820, MinHeight: 440, Content: ui.View(child.statsView)})
 	child.SetWindow(w)
 	a.statsWindows[t.ServerID] = w
 	w.OnClosed(func() {

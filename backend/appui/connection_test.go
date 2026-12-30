@@ -5,6 +5,9 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +138,7 @@ func TestLocalSSHReconnect(t *testing.T) {
 		t.Fatalf("status=%s dir=%q output=%q view=%v", tab.Status.Peek(), tab.listedDir, out.String(), show.Texts())
 	}
 	waitReady()
+	checkMixedUpload(t, a, tab, show)
 	dockerOpen.Set(true)
 	show.Frame()
 	if err := show.Click("服务管理"); err != nil {
@@ -184,4 +188,72 @@ func TestLocalSSHReconnect(t *testing.T) {
 			t.Fatal("connection not closed")
 		}
 	}
+}
+
+func checkMixedUpload(t *testing.T, a *App, tab *TerminalTab, show *ui.Tester) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, sub := range []string{"web/assets", "web/空目录"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{"readme.txt": "hello", "web/index.html": "demo", "web/assets/中文 名.txt": "content", "web/empty.txt": ""}
+	for rel, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := tab.listedDir
+	tab.uploadPaths(a, []string{filepath.Join(dir, "readme.txt"), filepath.Join(dir, "web")})
+	task := tab.Tasks.Peek()[0]
+	for end := time.Now().Add(5 * time.Second); !task.finished.Peek() && time.Now().Before(end); {
+		show.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !task.finished.Peek() || task.total != 7 || task.progress.Peek().processed != 7 || len(task.failures) != 0 {
+		t.Fatalf("upload %v / %d: %v", task.progress.Peek(), task.total, task.failures)
+	}
+	for rel, want := range files {
+		r, _, err := a.SSH.DownloadFile(tab.SessionID, path.Join(target, rel))
+		if err != nil {
+			t.Fatal(rel, err)
+		}
+		got, err := io.ReadAll(r)
+		r.Close()
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %q, %v", rel, got, err)
+		}
+	}
+	if list, _, err := a.SSH.ListDir(tab.SessionID, path.Join(target, "web/空目录")); err != nil || len(list) != 0 {
+		t.Fatal("empty directory", list, err)
+	}
+	// 再次上传到同名目录，单个源文件缺失不影响其他项目。
+	dest := path.Join(target, "web")
+	tab.Path.Set(dest)
+	tab.listedDir = dest
+	if err := os.WriteFile(filepath.Join(dir, "web", "index.html"), []byte("updated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tab.uploadPaths(a, []string{filepath.Join(dir, "missing.txt"), filepath.Join(dir, "web")})
+	retry := tab.Tasks.Peek()[0]
+	for end := time.Now().Add(5 * time.Second); !retry.finished.Peek() && time.Now().Before(end); {
+		show.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !retry.finished.Peek() || retry.progress.Peek().processed != retry.total || len(retry.failures) != 1 || !strings.Contains(retry.failures[0], "missing.txt") {
+		t.Fatalf("retry %v / %d: %v", retry.progress.Peek(), retry.total, retry.failures)
+	}
+	r, _, err := a.SSH.DownloadFile(tab.SessionID, path.Join(dest, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	r.Close()
+	if err != nil || string(got) != "updated" {
+		t.Fatalf("retry: %q %v", got, err)
+	}
+	tab.Path.Set(target)
+	tab.listedDir = target
+	tab.TaskOpen.Set(false)
 }

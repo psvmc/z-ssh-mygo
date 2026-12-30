@@ -94,7 +94,7 @@ func partitionDialog(a *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "磁盘分区", func() {
+	toolDialogShell(panel, toolByID("disk-partition").Title, func() {
 		dlgToolbar(func() {
 			segmentedTabs(mode, []string{"标准分区", "LVM 分区"})
 			ui.Text(func() string {
@@ -144,7 +144,7 @@ func partitionDialog(a *App, t *TerminalTab, panel ui.Element) {
 							ui.Text("—")
 							return
 						}
-						ui.MenuButton("操作", func(m *ui.Menu) {
+						actionMenu("操作", btnList, func(m *ui.Menu) {
 							for _, key := range actions {
 								m.Item(partitionLabels[key]).OnClick(func() { selected = n; action.Set(key) })
 							}
@@ -153,7 +153,7 @@ func partitionDialog(a *App, t *TerminalTab, panel ui.Element) {
 				}).Label("磁盘分区列表")
 			})
 		})
-		ui.DialogFor(action, func(key string, p ui.Element) {
+		dialogForWithClose(action, func(key string, p ui.Element) {
 			n := selected
 			p.Style(s.Of(dialogSt, s.Width(540), s.MaxHeight(s.Percent(90))))
 			ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text(partitionLabels[key]).Style(titleSt) })
@@ -187,35 +187,35 @@ func partitionDialog(a *App, t *TerminalTab, panel ui.Element) {
 					field("挂载点", mount, "绝对路径")
 				}
 				ui.Text("磁盘操作可能导致数据丢失，请检查目标设备并确认已备份。").Style(s.TextColor(colDangerText))
-			})
-			ui.Row().Style(dialogFooterSt).Children(func() {
-				dlgDefaultButton("取消", func() { action.Set("") })
-				dlgPrimaryButton("执行", func() {
-					body := map[string]string{"session_id": sid, "action": key, "device": device.Peek(), "parent_device": n.Parent, "part_number": n.PartNumber, "fs_type": fs.Peek(), "vg_name": vg.Peek(), "lv_name": lv.Peek(), "mount_point": mount.Peek(), "part_label": label.Peek(), "start": start.Peek(), "end": end.Peek()}
-					if n.Kind == "disk" {
-						body["parent_device"] = n.Path
-					}
-					confirmDialog(ui.NewSignal(true), "确认磁盘操作", partitionLabels[key]+" · "+device.Peek()+" · "+vg.Peek()+" "+lv.Peek()+" "+mount.Peek(), "确认执行", func() {
-						if busy.Peek() || t.SessionID != sid {
-							return
+				moduleActions(func() {
+					dlgDefaultButton("取消", func() { action.Set("") })
+					dlgPrimaryButton("执行", func() {
+						body := map[string]string{"session_id": sid, "action": key, "device": device.Peek(), "parent_device": n.Parent, "part_number": n.PartNumber, "fs_type": fs.Peek(), "vg_name": vg.Peek(), "lv_name": lv.Peek(), "mount_point": mount.Peek(), "part_label": label.Peek(), "start": start.Peek(), "end": end.Peek()}
+						if n.Kind == "disk" {
+							body["parent_device"] = n.Path
 						}
-						busy.Set(true)
-						go func() {
-							var resp struct{ Output, Message string }
-							err := a.Client.Post("/api/ssh/disk-partition/action", body, &resp)
-							a.schedule(func() {
-								busy.Set(false)
-								if err != nil {
-									toastError(err)
-									return
-								}
-								action.Set("")
-								toast(resp.Message)
-								load()
-							})
-						}()
-					})
-				}).Disabled(busy.Get)
+						confirmDialog(ui.NewSignal(true), "执行", partitionLabels[key]+" · "+device.Peek()+" · "+vg.Peek()+" "+lv.Peek()+" "+mount.Peek(), "确认执行", func() {
+							if busy.Peek() || t.SessionID != sid {
+								return
+							}
+							busy.Set(true)
+							go func() {
+								var resp struct{ Output, Message string }
+								err := a.Client.Post("/api/ssh/disk-partition/action", body, &resp)
+								a.schedule(func() {
+									busy.Set(false)
+									if err != nil {
+										toastError(err)
+										return
+									}
+									action.Set("")
+									toast(resp.Message)
+									load()
+								})
+							}()
+						})
+					}).Disabled(busy.Get)
+				})
 			})
 		})
 	}, nil)

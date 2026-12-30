@@ -32,9 +32,6 @@ type dockerImage struct {
 	InUse     bool   `json:"in_use"`
 }
 
-func toolLink(label string, color s.Color, fn func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Background(s.Transparent), s.TextColor(color), s.FontSize(12), s.Padding(4), s.Cursor(s.CursorPointer))).OnClick(fn)
-}
 func dockerCell(display, value string) {
 	ui.Text(display).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.SingleLine(true), s.Cursor(s.CursorPointer))).Tooltip(value).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerPress && e.Button == 0 && e.Clicks == 2 {
@@ -96,7 +93,7 @@ func dockerPrune(a *App, sid string, load func()) {
 }
 func toolResult(title, text string) {
 	open := ui.NewSignal(true)
-	dialogFrame(open, title, pctW(96), 92, func() { ui.TextArea(ui.NewSignal(text)).Style(s.Of(s.Width(s.Fill), s.Grow(1))) }, func() { dlgDefaultButton("关闭", func() { open.Set(false) }) })
+	dialogFrame(open, title, pctW(96), 92, func() { ui.TextArea(ui.NewSignal(text)).Style(s.Of(s.Width(s.Fill), s.Grow(1))) }, nil)
 }
 func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 	sessionID := t.SessionID
@@ -166,7 +163,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		}()
 	}
 	action := func(v dockerService, act, label string) {
-		confirmDialog(ui.NewSignal(true), label+"确认", "确定"+label+" "+v.Name+" 吗？", label, func() {
+		confirmDialog(ui.NewSignal(true), label, "确定"+label+" "+v.Name+" 吗？", label, func() {
 			replicas := 1
 			if _, num, ok := strings.Cut(v.Status, "/"); ok {
 				if n, err := strconv.Atoi(num); err == nil && n > 0 {
@@ -186,15 +183,9 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}()
 		})
 	}
-	refresh := func() {
-		switch tab.Peek() {
-		case 0:
-			find(true)
-		case 4:
-			refreshMirrors()
-		default:
-			loadData()
-		}
+	dataActions := func() {
+		ui.Text(updated).Style(s.Of(subtleSt, s.SingleLine(true)))
+		dlgDefaultButton("刷新", loadData)
 	}
 	ui.Watch(tab.Get, func(idx, prev int) {
 		switch idx {
@@ -208,7 +199,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}
 	})
-	dialogFrameSwitchTool(panel, "Docker 管理", tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像拉取", "镜像源"}, func() {
+	dialogFrameSwitchTool(panel, toolByID("docker").Title, tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像拉取", "镜像源"}, func() {
 		ui.DynamicOn(tab.Get, func(idx int) {
 			switch idx {
 			case 0:
@@ -217,6 +208,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 					dlgSearchInput(filter, "过滤名称、镜像、状态、端口…", 0)
 					ui.Dynamic(func() { ui.Textf("共 %d 项", len(services.Get())).Style(subtleSt) })
+					dataActions()
 				})
 				dlgTableWrap(func() {
 					cols := []ui.TableColumn{
@@ -271,14 +263,14 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 								ui.Text(dockerTime(v.CreatedAt)).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.SingleLine(true))).Tooltip(v.CreatedAt)
 							case 7:
 								ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
-									toolLink("日志", colInfoText, func() { dockerLogs(app, sessionID, v) })
+									listButton("日志", btnInfo, func() { dockerLogs(app, sessionID, v) })
 									if dockerRunning(v) {
-										toolLink("停止", colWarningText, func() { action(v, "stop", "停止") })
-										toolLink("重启", colAccentHover, func() { action(v, "restart", "重启") })
+										listButton("停止", btnWarning, func() { action(v, "stop", "停止") })
+										listButton("重启", btnSuccess, func() { action(v, "restart", "重启") })
 									} else {
-										toolLink("启动", colAccentHover, func() { action(v, "start", "启动") })
+										listButton("启动", btnSuccess, func() { action(v, "start", "启动") })
 										if v.Kind == "container" {
-											toolLink("删除", colDangerText, func() { action(v, "delete", "删除") })
+											listButton("删除", btnDanger, func() { action(v, "delete", "删除") })
 										}
 									}
 								})
@@ -294,7 +286,11 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					})
 				})
 			case 2:
-				dlgToolbar(func() { dlgSearchInput(imageFilter, "过滤镜像名、标签、ID、大小…", 0) })
+				dlgToolbar(func() {
+					dlgSearchInput(imageFilter, "过滤镜像名、标签、ID、大小…", 0)
+					dlgDefaultButton("自动清理", func() { dockerPrune(app, sessionID, loadData) })
+					dataActions()
+				})
 				dlgTableWrap(func() {
 					cols := []ui.TableColumn{
 						{Title: "#", Width: 52},
@@ -337,9 +333,9 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 									ui.Text("使用中").Style(subtleSt)
 									return
 								}
-								coloredToolButton("删除", colDangerText, colSurface, colSurface, func() {
+								listButton("删除", btnDanger, func() {
 									ask := ui.NewSignal(true)
-									confirmDialog(ask, "确认删除", "确定删除镜像 "+v.Name+":"+v.Tag+" 吗？", "删除", func() {
+									confirmDialog(ask, "删除", "确定删除镜像 "+v.Name+":"+v.Tag+" 吗？", "删除", func() {
 										go func() {
 											err := app.Client.Post("/api/ssh/docker/image/delete", map[string]any{
 												"session_id": sessionID, "id": v.ID, "repository": v.Name, "tag": v.Tag,
@@ -367,18 +363,12 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 
 			case 3:
-				dockerPullPanel(app, t, sessionID, images, keyword)
+				dockerPullPanel(app, t, sessionID, images, keyword, dataActions)
 			case 4:
 				mirrors()
 			}
 		})
-	}, func() {
-		ui.Show(func() bool { return tab.Get() != 0 && tab.Get() != 4 }, func() { ui.Text(updated).Style(subtleSt) })
-		ui.Spacer()
-		ui.Show(func() bool { return tab.Get() == 2 }, func() { dlgDefaultButton("自动清理", func() { dockerPrune(app, sessionID, loadData) }) })
-		dlgDefaultButton("刷新", refresh)
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 func dockerIndex(list []dockerService, v dockerService) int {
 	for i, it := range list {

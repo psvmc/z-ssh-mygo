@@ -30,7 +30,30 @@ func TestDrawerLayout(t *testing.T) {
 				}
 				view.Frame()
 			}
+			closeRect, ok := view.Find("关闭弹窗")
+			if !ok || closeRect.W != 30 || closeRect.H != 30 || closeRect.Y != 13 || closeRect.X != float32(min(710, tc.w)-44) {
+				t.Fatalf("unexpected drawer close button: %v", closeRect)
+			}
+			tab.toolScroll.ScrollTo(0, 240)
+			view.Frame()
+			before := tab.toolScroll.Y()
+			if before <= 0 {
+				t.Fatal("drawer did not scroll")
+			}
+			click("关闭弹窗")
+			if tab.ToolOpen.Peek() {
+				t.Fatal("drawer still open")
+			}
+			tab.ToolOpen.Set(true)
+			view.Frame()
+			view.Frame()
+			if y := tab.toolScroll.Y(); y != before {
+				t.Fatalf("reopened at %v, want %v", y, before)
+			}
 			click("网络")
+			if tab.toolScroll.Y() != 0 {
+				t.Fatal("new category should start at top")
+			}
 			if !view.HasExactText("端口查询") || view.HasExactText("定时任务") {
 				t.Fatal(view.Texts())
 			}

@@ -184,8 +184,7 @@ func serviceActionLabel(action string) string {
 }
 
 func serviceActionConfirm(v serviceItem, action string) (title, msg string) {
-	label := serviceActionLabel(action)
-	title = "确认" + label
+	title = serviceActionLabel(action)
 	switch action {
 	case "start":
 		msg = "确定启动服务「" + v.Name + "」？"
@@ -248,14 +247,13 @@ func serviceStatePill(v serviceItem) ui.Element {
 
 // serviceActionButton 行内操作按钮：支持忙碌标签与全局禁用。
 func serviceActionButton(label, busyLabel string, busy *ui.Signal[string], key string,
-	fg, bg, border s.Color, onClick func()) ui.Element {
+	kind buttonKind, onClick func()) ui.Element {
 	return ui.Button(func() string {
 		if busy.Get() == key {
 			return busyLabel
 		}
 		return label
-	}).Style(s.Of(s.Height(26), s.Padding(0, 10), s.FontSize(12), s.Radius(6), s.Background(bg),
-		s.TextColor(fg), s.BorderWidth(1), s.BorderColor(border), s.Cursor(s.CursorPointer))).
+	}).Style(buttonStyle(kind, btnList)).
 		Disabled(func() bool { return busy.Get() != "" }).OnClick(onClick)
 }
 
@@ -404,25 +402,25 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			if !running {
 				key := v.Name + "|start"
 				serviceActionButton("启动", "启动中…", busy, key,
-					colAccentHover, colAccentSoft, colAccent,
+					btnSuccess,
 					func() { confirmAction(v, "start") })
 			}
 			if running {
 				key := v.Name + "|stop"
 				serviceActionButton("停止", "停止中…", busy, key,
-					colDangerText, colDangerSoft, colDangerText,
+					btnDanger,
 					func() { confirmAction(v, "stop") })
 			}
 			if running || failed {
 				key := v.Name + "|restart"
 				serviceActionButton("重启", "重启中…", busy, key,
-					colWarningText, colWarningSoft, colWarningText,
+					btnWarning,
 					func() { confirmAction(v, "restart") })
 			}
 		})
 	}
 
-	toolDialogShell(panel, t, "服务管理", func() {
+	toolDialogShell(panel, toolByID("service-list").Title, func() {
 		openLoad(load)
 
 		// 工具栏：状态筛选胶囊 + 搜索 + 数量 + 更新时间 + 刷新
@@ -462,6 +460,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					ui.Text(u).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.NoWrap(true)))
 				}
 			})
+			dlgDefaultButton("刷新", load)
 		})
 
 		// 刷新失败提示条（保留旧数据）
@@ -470,7 +469,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				s.Background(colDangerSoft), s.BorderWidth(1), s.BorderColor(colDangerText))).Children(func() {
 				icon("warning", 15, colDangerText)
 				ui.Text("刷新失败：" + errMsg.Get()).Style(s.Of(s.FontSize(12), s.TextColor(colDangerText), s.Grow(1)))
-				coloredToolButton("重试", colDangerText, colSurface, colDangerText, load)
+				actionButton("重试", btnDanger, btnToolbar, load)
 			})
 		})
 
@@ -580,13 +579,10 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).RowLabel(func(v serviceItem) string { return v.Name + " " + v.Description }).Label("服务列表")
 			})
 		})
-	}, func() {
-		dlgDefaultButton("刷新", load)
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 
 	// 服务详情窗口（双击行或回车打开）
-	ui.DialogFor(detail, func(v *serviceItem, panel ui.Element) {
+	dialogForWithClose(detail, func(v *serviceItem, panel ui.Element) {
 		if v == nil {
 			return
 		}
@@ -616,13 +612,11 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					return v.Description
 				}()).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.LineHeight(1.6)))
 			})
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.SpaceBetween),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
-			ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
-				actionButtons(*v)
+			moduleActions(func() {
+				ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+					actionButtons(*v)
+				})
 			})
-			dlgPrimaryButton("关闭", func() { detail.Set(nil) })
 		})
 	})
 }

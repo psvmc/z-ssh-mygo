@@ -436,7 +436,7 @@ func (b *remoteBrowser) itemRow(f FileItem) {
 				if picked() {
 					label = "已选"
 				}
-				coloredToolButton(label, colInfoText, colInfoSoft, colInfoBorder, func() {
+				listButton(label, btnInfo, func() {
 					if !b.isPicked(f.Path) {
 						b.pickFile(f)
 					}

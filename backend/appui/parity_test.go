@@ -257,7 +257,7 @@ func TestQuickCommandList(t *testing.T) {
 	if !show.HasExactText("保存") {
 		t.Fatal(show.Texts())
 	}
-	if !show.HasExactText("添加常用指令") {
+	if !show.HasExactText("添加指令") {
 		t.Fatal(show.Texts())
 	}
 }
@@ -307,7 +307,7 @@ func TestServiceWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	show.Frame()
-	if !show.HasExactText("编辑服务") {
+	if !show.HasExactText("编辑") || !show.HasExactText("保存") || !show.HasExactText("取消") {
 		t.Fatal(show.Texts())
 	}
 }

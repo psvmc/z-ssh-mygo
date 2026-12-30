@@ -16,8 +16,8 @@ import (
 	"z-ssh-mygo/backend/internal/settings"
 )
 
-// GitHubRepository 发布仓库，与原项目保持兼容。
-const GitHubRepository = "psvmc/z-ssh-tools-releases"
+// GitHubRepository 用于检查更新和打开发布页。
+const GitHubRepository = "psvmc/z-ssh-mygo"
 
 const defaultGitHubWebBase = "https://github.com/" + GitHubRepository
 

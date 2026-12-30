@@ -11,6 +11,8 @@ func parseIcon(body string) *ui.SVG {
 }
 
 var (
+	iconEyeSVG     = parseIcon(`<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>`)
+	iconEyeOffSVG  = parseIcon(`<path d="M3 3l18 18M9 5.5Q10.5 5 12 5c6.4 0 10 7 10 7s-1 2-3 3.8M6 7C3.4 9 2 12 2 12s3.6 7 10 7q2 0 4-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
 	iconMonitorSVG = parseIcon(`<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>`)
 
 	iconConnectionSVG = parseIcon(`<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8 8l8 8M16 8l-8 8"/>`)
@@ -95,7 +97,8 @@ var (
 
 	iconMagicSVG = parseIcon(`<path d="M5 19L15 9M17 7l2-2M9 4l1 3M4 10l3 1M15 14l2 2M19 11l-1 2"/>`)
 
-	iconChevronDownSVG = parseIcon(`<path d="M6 9l6 6 6-6"/>`)
+	iconChevronDownSVG  = parseIcon(`<path d="M6 9l6 6 6-6"/>`)
+	iconChevronRightSVG = parseIcon(`<path d="M9 6l6 6-6 6"/>`)
 
 	iconRankSVG = parseIcon(`<circle cx="9" cy="6" r="1.2" fill="currentColor"/><circle cx="15" cy="6" r="1.2" fill="currentColor"/><circle cx="9" cy="12" r="1.2" fill="currentColor"/><circle cx="15" cy="12" r="1.2" fill="currentColor"/><circle cx="9" cy="18" r="1.2" fill="currentColor"/><circle cx="15" cy="18" r="1.2" fill="currentColor"/>`)
 

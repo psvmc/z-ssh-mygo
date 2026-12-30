@@ -1,11 +1,10 @@
 package appui
 
 import (
-	"bytes"
-	"io"
-	"mime/multipart"
-	"net/http"
+	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/egoist/mygo"
@@ -64,7 +63,7 @@ func (t *TerminalTab) renderFileDialog(app *App, open string, panel ui.Element) 
 				"session_id": t.SessionID, "path": f.Path, "name": vals["name"],
 			}), nil
 		})
-	fileFormDialog(panel, open, app, t, "file-delete", "删除文件", nil,
+	fileFormDialog(panel, open, app, t, "file-delete", "删除", nil,
 		func(vals map[string]string) (string, any) {
 			f, _ := t.selectedFile()
 			return withQuery("/api/ssh/delete", map[string]string{
@@ -99,8 +98,6 @@ func fileFormDialog(panel ui.Element, open string, app *App, t *TerminalTab, id,
 	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(dialogHeaderSt).Children(func() {
 		ui.Text(title).Style(titleSt)
-		ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).
-			OnClick(func() { t.dialogOpen.Set("") })
 	})
 	vals := map[string]*ui.Signal[string]{}
 	for _, f := range fields {
@@ -123,11 +120,9 @@ func fileFormDialog(panel ui.Element, open string, app *App, t *TerminalTab, id,
 			field(f.Label, vals[f.Key], f.Placeholder)
 		}
 	})
-	ui.Row().Style(dialogFooterSt).Children(func() {
-		ui.Button("取消").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder))).OnClick(func() { t.dialogOpen.Set("") })
-		ui.PrimaryButton("确定").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-			s.Background(colAccent), s.TextColor(colAccentWhite))).OnClick(func() {
+	formFooter(func() {
+		actionButton("取消", btnDefault, btnRegular, func() { t.dialogOpen.Set("") })
+		actionButton("确定", btnPrimary, btnRegular, func() {
 			v := map[string]string{}
 			for k, sig := range vals {
 				v[k] = sig.Peek()
@@ -164,39 +159,74 @@ func (t *TerminalTab) uploadPaths(app *App, paths []string) {
 		return
 	}
 	if len(paths) > 0 {
-		t.startTask(app, "上传", paths, func(local string) error { return uploadFile(app, sid, dir, local) })
+		t.startTask(app, "上传", func() []fileTaskItem {
+			return uploadItems(app, sid, dir, paths)
+		})
 	}
 }
-func uploadFile(app *App, sid, dir, localPath string) error {
-	f, err := os.Open(localPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	w, err := mw.CreateFormFile("file", filepath.Base(localPath))
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(w, f); err != nil {
-		return err
-	}
-	if err := mw.Close(); err != nil {
-		return err
-	}
-	path := withQuery("/api/ssh/upload", map[string]string{
-		"session_id": sid, "path": dir,
-	})
-	req, err := http.NewRequest(http.MethodPost, path, &buf)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	_, err = app.Client.DoRequest(req)
-	if err != nil {
-		return err
-	}
 
-	return nil
+// WalkDir 按父目录优先的顺序遍历，不跟随符号链接。目录单独创建以保留空文件夹。
+func uploadItems(app *App, sid, dir string, paths []string) []fileTaskItem {
+	var items []fileTaskItem
+	for _, local := range paths {
+		if local == "" {
+			continue
+		}
+		root, absErr := filepath.Abs(local)
+		if absErr != nil || filepath.Dir(root) == root {
+			items = append(items, fileTaskItem{path: local, run: func() error {
+				if absErr != nil {
+					return absErr
+				}
+				return fmt.Errorf("请选择具体的文件或文件夹")
+			}})
+			continue
+		}
+		base := filepath.Base(root)
+		target := path.Join(dir, base)
+		if path.Base(dir) == base {
+			target = dir
+		}
+		err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				items = append(items, fileTaskItem{path: file, run: func() error { return walkErr }})
+				return nil
+			}
+			rel, err := filepath.Rel(root, file)
+			if err != nil {
+				return err
+			}
+			remoteDir := dir
+			if entry.IsDir() {
+				dst := path.Join(target, filepath.ToSlash(rel))
+				items = append(items, fileTaskItem{path: file, run: func() error {
+					sess, err := app.SSH.GetSession(sid)
+					if err != nil {
+						return err
+					}
+					return sess.SFTP.MkdirAll(dst)
+				}})
+				return nil
+			}
+			if rel != "." {
+				remoteDir = path.Dir(path.Join(target, filepath.ToSlash(rel)))
+			}
+			items = append(items, fileTaskItem{path: file, run: func() error {
+				if !entry.Type().IsRegular() {
+					return fmt.Errorf("不支持上传符号链接或特殊文件")
+				}
+				f, err := os.Open(file)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				return app.SSH.UploadFile(sid, remoteDir, entry.Name(), f, "")
+			}})
+			return nil
+		})
+		if err != nil {
+			items = append(items, fileTaskItem{path: root, run: func() error { return err }})
+		}
+	}
+	return items
 }

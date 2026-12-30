@@ -73,7 +73,7 @@ func TestServiceSummaryAndLabels(t *testing.T) {
 		t.Fatal("labels wrong")
 	}
 	title, msg := serviceActionConfirm(serviceItem{Name: "nginx.service"}, "stop")
-	if title != "确认停止" || !strings.Contains(msg, "nginx.service") || !strings.Contains(msg, "中断") {
+	if title != "停止" || !strings.Contains(msg, "nginx.service") || !strings.Contains(msg, "中断") {
 		t.Fatalf("confirm=%q %q", title, msg)
 	}
 	if serviceActionLabel("start") != "启动" || serviceActionLabel("stop") != "停止" || serviceActionLabel("restart") != "重启" {

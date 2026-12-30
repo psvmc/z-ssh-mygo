@@ -76,7 +76,7 @@ func (m *prefsModel) fill(a *App) {
 // preferencesDialog 复刻 PreferencesDialog：80% 宽紧凑弹窗、label-width 120。
 func preferencesDialog(a *App, m *prefsModel) {
 	theme, editor, downloadDir, showGroups := m.theme, m.editor, m.downloadDir, m.showGroups
-	ui.Dialog(a.PrefsDialog, func(panel ui.Element) {
+	dialogWithClose(a.PrefsDialog, func(panel ui.Element) {
 		panel.Style(s.Of(s.Width(s.Percent(80)), s.MaxWidth(920), s.Padding(0), s.Gap(0), s.Radius(12),
 			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
@@ -149,8 +149,7 @@ func preferencesDialog(a *App, m *prefsModel) {
 				})
 			}, "启动后会自动检查 GitHub Release；生产构建支持一键下载替换并重启。")
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+		formFooter(func() {
 			dlgDefaultButton("取消", func() { a.PrefsDialog.Set(false) })
 			dlgPrimaryButton("保存设置", func() {
 				next := a.Settings.Peek()
@@ -199,6 +198,21 @@ func (m *syncModel) fill(a *App) {
 	m.token.Set(cur.GitToken)
 }
 
+func syncProgressDialog(open *ui.Signal[bool]) {
+	dialogWithClose(open, func(panel ui.Element) {
+		panel.Style(s.Of(dialogSt, s.Width(380), s.MaxWidth(s.Percent(96)), s.Shadow(s.BoxShadow{Y: 10, Blur: 32, Color: colShadowLG})))
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.Padding(22, 48, 22, 22))).Children(func() {
+			ui.Box().Style(s.Of(s.Width(44), s.Height(44), s.Radius(14), s.Background(colAccentSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+				ui.Spinner().Label("同步进度").Style(s.Of(s.Width(24), s.Height(24), s.TextColor(buttonColors[btnSuccess].text)))
+			})
+			ui.Column().Style(s.Of(s.Gap(6), s.MinWidth(0), s.Grow(1))).Children(func() {
+				ui.Text("正在同步设置").Style(titleSt)
+				ui.Text("关闭此窗口后，同步将在后台继续。").Style(subtleSt)
+			})
+		})
+	})
+}
+
 // syncSettingsDialog 复刻 SyncSettingsDialog：520px 弹窗。
 func syncSettingsDialog(a *App, m *syncModel) {
 	repo, branch, token := m.repo, m.branch, m.token
@@ -207,11 +221,8 @@ func syncSettingsDialog(a *App, m *syncModel) {
 		next.GitRepo, next.GitBranch, next.GitToken = repo.Peek(), branch.Peek(), token.Peek()
 		a.runSync(action, next, false)
 	}
-	ui.Dialog(a.SyncBusy, func(panel ui.Element) {
-		panel.Style(s.Of(s.Padding(24), s.Radius(12), s.Background(colSurface)))
-		ui.Text("正在同步 Git 配置…").Style(titleSt)
-	})
-	ui.Dialog(a.SyncDialog, func(panel ui.Element) {
+	syncProgressDialog(a.SyncBusy)
+	dialogWithClose(a.SyncDialog, func(panel ui.Element) {
 		panel.Style(s.Of(s.Width(520), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
@@ -234,8 +245,7 @@ func syncSettingsDialog(a *App, m *syncModel) {
 					dlgSuccessButton("推送到远程", func() {
 						syncNow("push")
 					})
-					ui.Button("从远程拉取").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-						s.Background(colWarningText), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).OnClick(func() {
+					actionButton("从远程拉取", btnWarning, btnRegular, func() {
 						syncNow("pull")
 					})
 				})
@@ -246,8 +256,7 @@ func syncSettingsDialog(a *App, m *syncModel) {
 					Style(s.Of(s.FontSize(12), s.TextColor(colInfoText), s.LineHeight(1.55)))
 			})
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+		formFooter(func() {
 			dlgDefaultButton("取消", func() { a.SyncDialog.Set(false) })
 			dlgPrimaryButton("保存设置", func() {
 				next := a.Settings.Peek()
@@ -271,7 +280,7 @@ func syncSettingsDialog(a *App, m *syncModel) {
 
 // aboutDialog 复刻 AboutDialog：520px。
 func aboutDialog(a *App) {
-	ui.Dialog(a.AboutDialog, func(panel ui.Element) {
+	dialogWithClose(a.AboutDialog, func(panel ui.Element) {
 		panel.Style(s.Of(s.Width(520), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
@@ -308,10 +317,6 @@ func aboutDialog(a *App) {
 					})
 			})
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
-			dlgPrimaryButton("关闭", func() { a.AboutDialog.Set(false) })
-		})
 	})
 }
 
@@ -333,13 +338,13 @@ func newUpdateModel() *updateModel {
 // updateConfirmDialog 复刻 UpdateConfirmDialog：680px。
 func updateConfirmDialog(a *App) {
 	m := a.updateModel
-	ui.Dialog(a.UpdateDialog, func(panel ui.Element) {
+	dialogWithClose(a.UpdateDialog, func(panel ui.Element) {
 		panel.Style(s.Of(s.Width(680), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
-			ui.Text("发现新版本").Style(titleSt)
+			ui.Text("检查更新").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Overflow(s.Scroll))).Children(func() {
 			ui.Show(func() bool { return m.checking.Get() || m.errored.Get() != "" || !m.result.Get().Available }, func() {
@@ -389,31 +394,30 @@ func updateConfirmDialog(a *App) {
 					}
 				})
 			})
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.SpaceBetween),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
-			dlgDefaultButton("跳过该版本", func() {
-				v := m.result.Peek().LatestVersion
-				if v != "" {
-					go func() {
-						a.postError(a.Client.Post("/api/update/skip", map[string]string{"version": v}, nil))
-					}()
-				}
-				a.UpdateDialog.Set(false)
-			})
-			ui.Row().Style(s.Of(s.Gap(10))).Children(func() {
-				dlgDefaultButton("稍后", func() { a.UpdateDialog.Set(false) })
-				dlgPrimaryButton("立即更新", func() {
-					if !m.result.Peek().Available {
-						return
+			moduleActions(func() {
+				dlgDefaultButton("跳过该版本", func() {
+					v := m.result.Peek().LatestVersion
+					if v != "" {
+						go func() {
+							a.postError(a.Client.Post("/api/update/skip", map[string]string{"version": v}, nil))
+						}()
 					}
-					go func() {
-						if err := a.Client.Post("/api/update/apply", nil, nil); err != nil {
-							a.postError(err)
+					a.UpdateDialog.Set(false)
+				})
+				ui.Row().Style(s.Of(s.Gap(10))).Children(func() {
+					dlgDefaultButton("稍后", func() { a.UpdateDialog.Set(false) })
+					dlgPrimaryButton("立即更新", func() {
+						if !m.result.Peek().Available {
 							return
 						}
-						a.schedule(func() { a.UpdateDialog.Set(false) })
-					}()
+						go func() {
+							if err := a.Client.Post("/api/update/apply", nil, nil); err != nil {
+								a.postError(err)
+								return
+							}
+							a.schedule(func() { a.UpdateDialog.Set(false) })
+						}()
+					})
 				})
 			})
 		})

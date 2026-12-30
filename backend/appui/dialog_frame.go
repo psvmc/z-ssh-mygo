@@ -27,14 +27,14 @@ type dialogFrameOpts struct {
 	height  float32 // 占窗口高度百分比；0 表示跟随内容
 	header  func()
 	body    func()
-	footer  func()
+	actions func()
 	bodyPad float32
 	// stretchBody 为 true 时内容区不滚动，由内容自己撑满（如左右分栏面板）。
 	stretchBody bool
 }
 
 func dialogFrameContract(o dialogFrameOpts) {
-	ui.Dialog(o.open, func(panel ui.Element) {
+	dialogWithClose(o.open, func(panel ui.Element) {
 		st := s.Of(o.width.attr(), s.MaxWidth(s.Percent(96)), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG}))
@@ -64,35 +64,34 @@ func dialogFrameContract(o dialogFrameOpts) {
 				s.Overflow(s.Clip))
 		}
 		ui.Column().Style(bodyStyle).Children(o.body)
-
-		if o.footer != nil {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center),
-				s.Justify(s.End), s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0),
-				s.BorderColor(colBorder), s.Shrink(0))).Children(o.footer)
-		}
+		formFooter(o.actions)
 	})
 }
 
 // dialogFrame 普通标题弹窗。
-func dialogFrame(open *ui.Signal[bool], title string, width dlgWidth, height float32, body func(), footer func()) {
-	dialogFrameContract(dialogFrameOpts{open: open, title: title, width: width, height: height, body: body, footer: footer})
+func dialogFrame(open *ui.Signal[bool], title string, width dlgWidth, height float32, body func(), actions func()) {
+	dialogFrameContract(dialogFrameOpts{open: open, title: title, width: width, height: height, body: body, actions: actions})
 }
 
 // dialogFrameSwitch 参考 dialog-switch-header：标题固定在左，居中放分段标签。
 func dialogFrameSwitch(open *ui.Signal[bool], title string, width dlgWidth, height float32,
-	tabs *ui.Signal[int], labels []string, body func(), footer func()) {
+	tabs *ui.Signal[int], labels []string, body func(), actions func()) {
 	dialogFrameContract(dialogFrameOpts{
 		open: open, width: width, height: height,
 		header: func() {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 28, 0, 0))).Children(func() {
-				ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Align(s.Center))).
-					Children(func() {
-						ui.Text(title).Style(s.Of(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colText), s.NoWrap(true)))
-					})
-				segmentedTabs(tabs, labels)
-			})
+			centeredDialogTabs(title, tabs, labels)
 		},
-		body: body, footer: footer,
+		body: body, actions: actions,
+	})
+}
+
+// 标题栏左侧留白 20，右侧为关闭按钮留 48。补齐左侧，使标签组相对整个弹窗居中。
+func centeredDialogTabs(title string, tabs *ui.Signal[int], labels []string) {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 0, 0, 28))).Children(func() {
+		ui.Column().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Justify(s.Center))).Children(func() {
+			ui.Text(title).Style(s.Of(titleSt, s.NoWrap(true)))
+		})
+		segmentedTabs(tabs, labels)
 	})
 }
 
@@ -147,79 +146,24 @@ func dlgSearchInput(value *ui.Signal[string], placeholder string, width float32)
 	})
 }
 
-// dlgSelect 参考 el-select：32 高圆角 8 白底边框，带下拉箭头。
-func dlgSelect(value *ui.Signal[string], options []string, labels []string, width float32) ui.Element {
-	open := ui.NewSignal(false)
-	display := func() string {
-		v := value.Get()
-		for i, o := range options {
-			if o == v && i < len(labels) {
-				return labels[i]
-			}
-		}
-		return v
-	}
-	triggerStyle := s.Of(s.Height(32), s.Radius(8), s.Background(colSurface), s.BorderWidth(1),
-		s.BorderColor(colBorder), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
-		s.Cursor(s.CursorPointer))
-	if width > 0 {
-		triggerStyle = s.Of(triggerStyle, s.Width(width))
-	} else {
-		triggerStyle = s.Of(triggerStyle, s.Width(s.Fill), s.MinWidth(0))
-	}
-	trigger := ui.Row().Style(triggerStyle).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		ui.Text(display).Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.SingleLine(true), s.TextColor(colText)))
-		icon("chevron-down", 14, colTextMuted)
-	})
-	ui.Popover(trigger, open, func(panel ui.Element) {
-		panelStyle := s.Of(s.Padding(4), s.Radius(8), s.Background(colElevated),
-			s.BorderWidth(1), s.BorderColor(colBorder), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: colShadowLG}))
-		if width > 0 {
-			panelStyle = s.Of(panelStyle, s.Width(width))
-		}
-		panel.Style(panelStyle)
-		for i, o := range options {
-			i, o := i, o
-			lbl := o
-			if i < len(labels) {
-				lbl = labels[i]
-			}
-			ui.Box().Style(s.Of(s.Height(32), s.Padding(0, 10), s.Radius(6), s.Align(s.Center),
-				s.Cursor(s.CursorPointer), s.Background(s.Transparent))).OnClick(func() {
-				value.Set(o)
-				open.Set(false)
-			}).Children(func() {
-				ui.Text(lbl).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-			})
-		}
-	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4, MatchWidth: true})
-	return trigger
-}
-
 // dlgPrimaryButton 主色按钮。
 func dlgPrimaryButton(label string, onClick func()) ui.Element {
-	return ui.PrimaryButton(label).Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-		s.Background(colAccent), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnPrimary, btnRegular, onClick)
 }
 
 // dlgDefaultButton 默认按钮（白底边框）。
 func dlgDefaultButton(label string, onClick func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-		s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.TextColor(colText),
-		s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnDefault, btnRegular, onClick)
 }
 
-// dlgSuccessButton 成功按钮（绿色实心）。
+// dlgSuccessButton 成功按钮（浅绿底）。
 func dlgSuccessButton(label string, onClick func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-		s.Background(colAccent), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnSuccess, btnRegular, onClick)
 }
 
-// dlgDangerButton 危险按钮（红字白底）。
+// dlgDangerButton 危险按钮（浅红底）。
 func dlgDangerButton(label string, onClick func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-		s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colDangerText), s.TextColor(colDangerText),
-		s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnDanger, btnRegular, onClick)
 }
 
 // dlgTag 参考 el-tag size=small。
@@ -242,4 +186,45 @@ func dlgEmpty(desc string) ui.Element {
 func dlgTableWrap(content func()) ui.Element {
 	return ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Radius(8),
 		s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colSurface), s.Overflow(s.Clip))).Children(content)
+}
+
+// 关闭按钮在内容之后绘制，独立于标题栏布局和可滚动内容。
+func dialogCloseButton(dismiss func()) {
+	ui.ButtonBase().Label("关闭弹窗").Tooltip("关闭").Style(s.Of(
+		s.Position(s.Absolute), s.Top(13), s.Right(14), s.Width(30), s.Height(30),
+		s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.Background(s.Transparent), s.Hover(s.Background(colDangerSoft)), s.Pressed(s.Background(colDangerHover)),
+	)).OnClick(dismiss).Children(func() {
+		icon("close", 14, colTextMuted)
+	})
+}
+
+func dialogWithClose(open *ui.Signal[bool], content func(ui.Element)) {
+	ui.Dialog(open, func(panel ui.Element) {
+		content(panel)
+		dialogCloseButton(func() { open.Set(false) })
+	})
+}
+
+func dialogForWithClose[T comparable](item *ui.Signal[T], content func(T, ui.Element)) {
+	ui.DialogFor(item, func(value T, panel ui.Element) {
+		content(value, panel)
+		dialogCloseButton(func() { var zero T; item.Set(zero) })
+	})
+}
+
+// moduleActions 将操作放在所属内容区内，不额外绘制弹窗底栏。
+func moduleActions(actions func()) {
+	if actions != nil {
+		ui.Row().Style(moduleActionsSt).Children(actions)
+	}
+}
+
+// 表单操作固定在滚动区外，内容较长时仍可取消或提交。
+func formFooter(actions func()) {
+	if actions == nil {
+		return
+	}
+	ui.Row().Style(s.Of(moduleActionsSt, s.Padding(12, 20), s.Background(colSidebar),
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(actions)
 }

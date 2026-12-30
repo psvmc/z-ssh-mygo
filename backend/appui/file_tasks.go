@@ -4,83 +4,221 @@ import (
 	"fmt"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"path"
 	"strconv"
 	"strings"
 	"sync/atomic"
 )
 
+type taskProgress struct {
+	processed, failed int
+	current           string
+}
+
 type fileTask struct {
 	name     string
-	status   *ui.Signal[string]
+	total    int
+	progress *ui.Signal[taskProgress]
 	finished *ui.Signal[bool]
+	failures []string
 	stop     atomic.Bool
 }
 
-func (t *TerminalTab) startTask(a *App, name string, paths []string, run func(string) error) {
-	task := &fileTask{name: name, status: ui.NewSignal("准备中"), finished: ui.NewSignal(false)}
+type fileTaskItem struct {
+	path string
+	run  func() error
+}
+
+// 在后台准备任务列表，避免扫描大文件夹时阻塞主窗口。
+func (t *TerminalTab) startTask(a *App, name string, prepare func() []fileTaskItem) {
+	task := &fileTask{name: name, progress: ui.NewSignal(taskProgress{}), finished: ui.NewSignal(false)}
 	t.Tasks.Set(append([]*fileTask{task}, t.Tasks.Peek()...))
 	t.TaskOpen.Set(true)
 	go func() {
-		done := 0
+		items := prepare()
+		a.schedule(func() { task.total = len(items) })
+		processed := 0
 		var failures []string
-		for i, path := range paths {
+		for _, item := range items {
 			if task.stop.Load() {
 				break
 			}
-			a.schedule(func() { task.status.Set(fmt.Sprintf("%d / %d  %s", i+1, len(paths), path)) })
-			if err := run(path); err != nil {
-				failures = append(failures, path+"  "+err.Error())
-			} else {
-				done++
+			p := taskProgress{processed: processed, failed: len(failures), current: item.path}
+			a.schedule(func() { task.progress.Set(p) })
+			if err := item.run(); err != nil {
+				failures = append(failures, item.path+"  "+err.Error())
 			}
+			processed++
 		}
 		a.schedule(func() {
-			result := fmt.Sprintf("完成 %d / %d", done, len(paths))
-			if task.stop.Load() {
-				result = "已停止 · " + result
-			}
-			if len(failures) > 0 {
-				result += "\n" + strings.Join(failures, "\n")
-			}
-			task.status.Set(result)
+			task.failures = failures
+			task.progress.Set(taskProgress{processed: processed, failed: len(failures)})
 			task.finished.Set(true)
 			t.refreshFiles(a)
 		})
 	}()
 }
-func (t *TerminalTab) taskDialog() {
-	dialogFrame(t.TaskOpen, "任务进度", pctW(96), 92, func() {
+
+func (task *fileTask) state(p taskProgress, finished bool) (string, buttonKind) {
+	switch {
+	case !finished && task.stop.Load():
+		return "正在停止", btnWarning
+	case !finished && p.current == "":
+		return "准备中", btnDefault
+	case !finished:
+		return "进行中", btnInfo
+	case p.processed < task.total:
+		return "已停止", btnWarning
+	case p.failed > 0 && p.failed == p.processed:
+		return "失败", btnDanger
+	case p.failed > 0:
+		return "部分失败", btnDanger
+	default:
+		return "已完成", btnSuccess
+	}
+}
+
+func taskCard(task *fileTask) {
+	expanded := ui.NewSignal(false)
+	stopping := ui.NewSignal(task.stop.Load())
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Shrink(0), s.Padding(14, 16), s.Gap(10), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Radius(10))).Children(func() {
 		ui.Dynamic(func() {
-			if len(t.Tasks.Get()) == 0 {
-				dlgEmpty("暂无进行中的任务")
+			p, finished := task.progress.Get(), task.finished.Get()
+			requested := stopping.Get()
+			label, kind := task.state(p, finished)
+			palette := buttonColors[kind]
+			glyph := "upload"
+			if task.name == "下载" {
+				glyph = "download"
+			}
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(9))).Children(func() {
+				icon(glyph, 17, colTextMuted)
+				ui.Text(task.name).Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colText)))
+				dlgTag(label, palette.text, palette.fill)
+				ui.Spacer()
+				ui.Text(fmt.Sprintf("已处理 %d / %d 项", p.processed, task.total)).Style(subtleSt)
+				if !finished {
+					ui.Spinner().Label("任务处理中").Style(s.TextColor(palette.text))
+					if !requested && p.processed+1 < task.total {
+						listButton("停止后续任务", btnWarning, func() { task.stop.Store(true); stopping.Set(true) }).Tooltip("当前项完成后停止")
+					}
+				}
+			})
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Background(colBorder), s.Overflow(s.Clip))).Children(func() {
+				segment := func(n int, color s.Color) {
+					if n > 0 {
+						ui.Box().Style(s.Of(s.Width(s.Percent(100*float32(n)/float32(task.total))), s.Height(6), s.Background(color)))
+					}
+				}
+				color := palette.text
+				if finished {
+					color = colAccent
+				}
+				segment(p.processed-p.failed, color)
+				segment(p.failed, colDangerText)
+			})
+			if !finished {
+				if p.current != "" {
+					dir, name := path.Split(strings.ReplaceAll(p.current, "\\", "/"))
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Tooltip(p.current).Children(func() {
+						ui.Text(name).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.MaxWidth(s.Percent(55)), s.SingleLine(true)))
+						ui.Text(dir).Style(s.Of(subtleSt, s.Grow(1), s.MinWidth(0), s.SingleLine(true)))
+					})
+				}
 				return
 			}
-			for _, task := range t.Tasks.Get() {
-				dlgToolbar(func() {
-					ui.Text(task.name).Style(h2St)
-					ui.Text(task.status).Style(s.Of(s.Grow(1), s.MinWidth(0), s.TextColor(colTextMuted)))
-					if !task.finished.Get() {
-						toolButton("停止后续任务", func() { task.stop.Store(true) })
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
+				ui.Text(fmt.Sprintf("成功 %d 项", p.processed-p.failed)).Style(subtleSt)
+				if p.processed < task.total {
+					ui.Text(fmt.Sprintf("未处理 %d 项", task.total-p.processed)).Style(subtleSt)
+				}
+				if p.failed > 0 {
+					ui.Text(fmt.Sprintf("失败 %d 项", p.failed)).Style(s.Of(s.FontSize(12), s.TextColor(colDangerText)))
+					ui.Spacer()
+					title := "查看失败详情"
+					if expanded.Get() {
+						title = "收起详情"
+					}
+					listButton(title, btnDanger, func() { expanded.Set(!expanded.Peek()) })
+				}
+			})
+			if p.failed > 0 && expanded.Get() {
+				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(10), s.Background(colDangerSoft), s.Radius(7))).Children(func() {
+					for _, message := range task.failures {
+						ui.Text(message).Style(s.Of(s.Width(s.Fill), s.FontSize(12), s.TextColor(colDangerText)))
 					}
 				})
 			}
 		})
-	}, func() {
-		dlgDefaultButton("清除已完成", func() {
-			var keep []*fileTask
-			for _, task := range t.Tasks.Peek() {
-				if !task.finished.Peek() {
-					keep = append(keep, task)
+	})
+}
+
+func (t *TerminalTab) taskDialog() {
+	dialogFrameContract(dialogFrameOpts{
+		open: t.TaskOpen, width: pxW(760), height: 76, bodyPad: 16,
+		header: func() {
+			ui.Text("任务").Style(titleSt)
+			ui.Dynamic(func() {
+				active := 0
+				for _, task := range t.Tasks.Get() {
+					if !task.finished.Get() {
+						active++
+					}
 				}
-			}
-			t.Tasks.Set(keep)
-		})
-		dlgPrimaryButton("关闭", func() { t.TaskOpen.Set(false) })
+				if active > 0 {
+					dlgTag(fmt.Sprintf("%d 项进行中", active), colInfoText, colInfoSoft)
+				}
+			})
+		},
+		body: func() {
+			moduleActions(func() {
+				ui.Dynamic(func() {
+					for _, task := range t.Tasks.Get() {
+						if !task.finished.Get() {
+							ui.Text("关闭弹窗后，任务会继续执行").Style(subtleSt)
+							break
+						}
+					}
+				})
+				ui.Spacer()
+				dlgDefaultButton("清除已完成", func() {
+					var keep []*fileTask
+					for _, task := range t.Tasks.Peek() {
+						if !task.finished.Peek() {
+							keep = append(keep, task)
+						}
+					}
+					t.Tasks.Set(keep)
+				}).Disabled(func() bool {
+					for _, task := range t.Tasks.Get() {
+						if task.finished.Get() {
+							return false
+						}
+					}
+					return true
+				})
+			})
+			ui.Dynamic(func() {
+				tasks := t.Tasks.Get()
+				if len(tasks) == 0 {
+					ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12))).Children(func() {
+						icon("folder-open", 36, colTextMuted)
+						ui.Text("暂无文件任务").Style(titleSt)
+						ui.Text("上传和批量下载的进度会显示在这里").Style(subtleSt)
+					})
+					return
+				}
+				for _, task := range tasks {
+					taskCard(task)
+				}
+			})
+		},
 	})
 }
 
 func (t *TerminalTab) fileMenu(a *App, f FileItem) func(*ui.Menu) {
 	return func(m *ui.Menu) {
+		styleMenu(m)
 		item := func(label string, fn func()) *ui.MenuItem {
 			return m.Item(label).OnClick(func() { t.Selected.Set(f.Key()); fn() })
 		}
@@ -143,16 +281,22 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 		}
 		if download {
 			summary := confirmSummary("确定下载已选的", items)
-			confirmDialog(ui.NewSignal(true), "确认批量下载", summary+"\n文件保存到下载目录下的「年月日-时分秒」子目录；文件夹将按原目录结构下载。", "下载", func() {
+			confirmDialog(ui.NewSignal(true), "确认下载", summary+"\n文件保存到下载目录下的「年月日-时分秒」子目录；文件夹将按原目录结构下载。", "下载", func() {
 				t.dialogOpen.Set("")
-				t.startTask(a, "下载", paths, func(path string) error {
-					return a.Client.Get(withQuery("/api/ssh/download", map[string]string{"session_id": sid, "path": path, "open_folder": "0"}), nil)
+				t.startTask(a, "下载", func() []fileTaskItem {
+					entries := make([]fileTaskItem, 0, len(paths))
+					for _, path := range paths {
+						entries = append(entries, fileTaskItem{path: path, run: func() error {
+							return a.Client.Get(withQuery("/api/ssh/download", map[string]string{"session_id": sid, "path": path, "open_folder": "0"}), nil)
+						}})
+					}
+					return entries
 				})
 			})
 			return
 		}
 		summary := confirmSummary("确定删除已选的", items)
-		confirmDialog(ui.NewSignal(true), "确认批量删除", summary, "删除", func() {
+		confirmDialog(ui.NewSignal(true), "确认删除", summary, "删除", func() {
 			busy.Set(true)
 			go func() {
 				var resp struct {
@@ -181,7 +325,7 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 			}()
 		})
 	}
-	toolDialogShell(panel, t, title, func() {
+	toolDialogShell(panel, title, func() {
 		if len(list) == 0 {
 			dlgEmpty("当前目录为空")
 			return
@@ -258,8 +402,7 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 			btn = dlgPrimaryButton("确认下载", fn)
 			_ = label
 		} else {
-			btn = ui.Button("确认删除").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-				s.Background(colDangerText), s.TextColor(colAccentWhite), s.Cursor(s.CursorPointer))).OnClick(fn)
+			btn = actionButton("确认删除", btnDanger, btnRegular, fn)
 		}
 		btn.Disabled(func() bool { return len(checked.Get()) == 0 || busy.Get() })
 	})

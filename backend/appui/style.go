@@ -103,13 +103,12 @@ var (
 
 	dialogSt = s.Of(s.Width(720), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 		s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder))
-	dialogHeaderSt = s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Gap(8),
+	dialogHeaderSt = s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 52, 16, 20), s.Gap(8),
 		s.Align(s.Center), s.Justify(s.SpaceBetween), s.Background(colSidebar),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))
 	dialogBodySt = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(20), s.Gap(12),
 		s.Overflow(s.Scroll))
-	dialogFooterSt = s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center),
-		s.Justify(s.End), s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))
+	moduleActionsSt = s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Justify(s.End), s.Shrink(0))
 	dialogToolbarSt = s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(10), s.Align(s.Center),
 		s.Radius(8), s.Background(colSidebar), s.BorderWidth(1), s.BorderColor(colBorder))
 )
@@ -298,30 +297,17 @@ func closeButton(onClick func()) ui.Element {
 
 // toolButton 参考小按钮：白底、1px 边框、圆角 7、12px。
 func toolButton(label string, onClick func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Padding(0, 12), s.MinHeight(28), s.FontSize(12), s.Radius(7),
-		s.Background(colElevated), s.BorderWidth(1), s.BorderColor(colTermBorder),
-		s.Cursor(s.CursorPointer))).OnClick(onClick)
-}
-
-// coloredToolButton 参考彩色文字按钮（.term-btn--xxx / .btn-connect / .btn-edit）。
-func coloredToolButton(label string, fg, bg, border style.Color, onClick func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Padding(0, 12), s.MinHeight(28), s.FontSize(12), s.Radius(7),
-		s.Background(bg), s.TextColor(fg), s.BorderWidth(1), s.BorderColor(border),
-		s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnDefault, btnToolbar, onClick)
 }
 
 // primaryToolButton 主色按钮（#22c55e 实心白字）。
 func primaryToolButton(label string, onClick func()) ui.Element {
-	return ui.PrimaryButton(label).Style(s.Of(s.Padding(0, 14), s.MinHeight(32), s.FontSize(13),
-		s.Radius(7), s.Background(colAccent), s.TextColor(colAccentWhite),
-		s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnPrimary, btnRegular, onClick)
 }
 
-// headerGhostButton 页头幽灵按钮（参考 .header-btn-ghost）：32 高、透明底+边框。
+// headerGhostButton 页头次要操作。
 func headerGhostButton(label string, onClick func()) ui.Element {
-	return ui.Button(label).Style(s.Of(s.Height(32), s.MinHeight(32), s.Padding(0, 14), s.FontSize(13), s.Radius(7),
-		s.Background(colBG), s.BorderWidth(1), s.BorderColor(colBorder),
-		s.Cursor(s.CursorPointer))).OnClick(onClick)
+	return actionButton(label, btnDefault, btnRegular, onClick)
 }
 
 // field 表单标签 + 输入框。
@@ -332,43 +318,52 @@ func field(label string, value *ui.Signal[string], placeholder string) {
 	})
 }
 
-// modalDialog 参考项目统一弹窗：头部 sidebar、内容滚动、底部 sidebar 操作栏。
-func modalDialog(open *ui.Signal[bool], title string, width float32, body func(), footer func()) {
-	ui.Dialog(open, func(panel ui.Element) {
-		panel.Style(s.Of(dialogSt, s.Width(width)))
+// modalDialog 参考项目统一弹窗：操作跟随表单内容。
+func modalDialog(open *ui.Signal[bool], title string, width float32, body func(), actions func()) {
+	dialogWithClose(open, func(panel ui.Element) {
+		panel.Style(s.Of(dialogSt, s.Width(width), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92))))
 		ui.Row().Style(dialogHeaderSt).Children(func() {
 			ui.Text(title).Style(titleSt)
-			ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).
-				OnClick(func() { open.Set(false) })
 		})
 		ui.Column().Style(dialogBodySt).Children(body)
-		if footer != nil {
-			ui.Row().Style(dialogFooterSt).Children(footer)
-		}
+		formFooter(actions)
 	})
 }
 
 // dialogs90 参考项目大弹窗：约占窗口 90% 宽、88% 高。
-func dialogs90(open *ui.Signal[bool], title string, body func(), footer func()) {
-	ui.Dialog(open, func(panel ui.Element) {
+func dialogs90(open *ui.Signal[bool], title string, body func(), actions func()) {
+	dialogWithClose(open, func(panel ui.Element) {
 		panel.Style(s.Of(dialogSt, s.Width(s.Percent(90)), s.Height(s.Percent(88)), s.MaxWidth(1400)))
 		ui.Row().Style(dialogHeaderSt).Children(func() {
 			ui.Text(title).Style(titleSt)
-			ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).
-				OnClick(func() { open.Set(false) })
 		})
-		ui.Column().Style(s.Of(dialogBodySt, s.Padding(16, 20), s.Gap(12))).Children(body)
-		if footer != nil {
-			ui.Row().Style(dialogFooterSt).Children(footer)
-		}
+		ui.Column().Style(s.Of(dialogBodySt, s.Padding(16, 20), s.Gap(12))).Children(func() {
+			body()
+			moduleActions(actions)
+		})
 	})
 }
 
 // confirmDialog 确认对话框（参考 ElMessageBox）。
 func confirmDialog(open *ui.Signal[bool], title, message, okLabel string, onOK func()) {
-	ui.AlertDialog(open, title, message,
-		ui.AlertButton{Label: "取消"},
-		ui.AlertButton{Label: okLabel, OnClick: onOK})
+	dialogWithClose(open, func(panel ui.Element) {
+		panel.Role(ui.RoleAlertDialog).Label(title).Style(s.Of(dialogSt, s.Width(420), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(90))))
+		ui.Row().Style(dialogHeaderSt).Children(func() {
+			ui.Text(title).Style(s.Of(titleSt, s.SingleLine(true))).Tooltip(title)
+		})
+		ui.Column().Style(dialogBodySt).Children(func() {
+			ui.Text(message).Style(s.Of(s.Width(s.Fill), s.TextColor(colText)))
+		})
+		formFooter(func() {
+			dlgDefaultButton("取消", func() { open.Set(false) })
+			dlgPrimaryButton(okLabel, func() {
+				open.Set(false)
+				if onOK != nil {
+					onOK()
+				}
+			}).AutoFocus()
+		})
+	})
 }
 
 // toastError 在窗口内显示错误提示。

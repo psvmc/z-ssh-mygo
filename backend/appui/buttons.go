@@ -1,0 +1,63 @@
+package appui
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// 按钮按操作含义选色，按使用位置选尺寸。
+type buttonKind uint8
+
+const (
+	btnDefault buttonKind = iota
+	btnPrimary
+	btnSuccess
+	btnInfo
+	btnWarning
+	btnDanger
+)
+
+type buttonSize uint8
+
+const (
+	btnRegular buttonSize = iota
+	btnToolbar
+	btnList
+)
+
+type buttonPalette struct{ text, fill, border, hover s.Color }
+
+var buttonColors = [...]buttonPalette{
+	btnDefault: {colText, colSurface, colBorder, colSidebarHover},
+	btnPrimary: {colAccentWhite, colAccent, colAccent, colAccentHover},
+	btnSuccess: {s.LightDark(s.Hex("#15803d"), s.Hex("#6ee7b7")), colAccentSoft, s.RGBA(34, 197, 94, .32), s.RGBA(34, 197, 94, .21)},
+	btnInfo:    {colInfoText, colInfoSoft, colInfoBorder, s.RGBA(59, 130, 246, .2)},
+	btnWarning: {s.LightDark(s.Hex("#a65308"), s.Hex("#fcd34d")), colWarningSoft, s.RGBA(217, 119, 6, .32), s.RGBA(245, 158, 11, .2)},
+	btnDanger:  {colDangerText, colDangerSoft, s.RGBA(239, 68, 68, .3), s.RGBA(239, 68, 68, .18)},
+}
+
+func buttonStyle(kind buttonKind, size buttonSize) s.Attr {
+	height, padding, font, radius := float32(32), float32(14), float32(13), float32(7)
+	switch size {
+	case btnToolbar:
+		height, padding, font = 28, 10, 12
+	case btnList:
+		height, padding, font, radius = 24, 7, 12, 6
+	}
+	c := buttonColors[kind]
+	return s.Of(s.Height(height), s.MinHeight(height), s.Padding(0, padding), s.FontSize(font),
+		s.Radius(radius), s.BorderWidth(1), s.BorderColor(c.border), s.Background(c.fill),
+		s.TextColor(c.text), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(c.hover)), s.Pressed(s.Background(c.hover), s.Opacity(.8)))
+}
+
+func actionButton(label string, kind buttonKind, size buttonSize, click func()) ui.Element {
+	if kind == btnPrimary {
+		return ui.PrimaryButton(label).Style(buttonStyle(kind, size)).OnClick(click)
+	}
+	return ui.Button(label).Style(buttonStyle(kind, size)).OnClick(click)
+}
+
+func listButton(label string, kind buttonKind, click func()) ui.Element {
+	return actionButton(label, kind, btnList, click)
+}

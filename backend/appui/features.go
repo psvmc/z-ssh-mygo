@@ -102,7 +102,7 @@ func registerLogsDialog(a *App) {
 				dlgDangerButton("清空日志", func() {
 					id := serverSel.Peek()
 					ask := ui.NewSignal(true)
-					confirmDialog(ask, "确认清空", "确定要清空连接日志吗？此操作不可恢复。", "确定", func() {
+					confirmDialog(ask, "清空日志", "确定要清空连接日志吗？此操作不可恢复。", "确定", func() {
 						go func() {
 							err := a.Client.Delete("/api/logs?server_id="+id, nil)
 							a.postError(err)
@@ -160,7 +160,7 @@ func protoTagBG(proto string) s.Color { return colAccentSoft }
 // registerStatusDialog 复刻 ServerStatus：90vw 弹窗、刷新/共 N 台/在线/离线 chips + 状态表格。
 func registerStatusDialog(a *App) {
 	filter := ui.NewSignal("all")
-	dialogFrame(a.StatusDialog, "服务器状态监控", pctW(90), 90, func() {
+	dialogFrame(a.StatusDialog, "状态监控", pctW(90), 90, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			dlgToolbar(func() {
 				dlgPrimaryButton("刷新状态", func() { a.refreshStatus() })
@@ -308,7 +308,7 @@ func importExportDialog(a *App) {
 	dialogFrameContract(dialogFrameOpts{
 		open: a.ImportDialog, width: pxW(580),
 		header: func() {
-			segmentedTabs(tabIdx, []string{"导出", "导入"})
+			centeredDialogTabs("导入/导出", tabIdx, []string{"导出", "导入"})
 		},
 		body: func() {
 			ui.DynamicOn(tabIdx.Get, func(idx int) {
@@ -352,9 +352,7 @@ func importExportDialog(a *App) {
 						ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(16), s.Gap(10), s.Radius(8),
 							s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colSidebar))).Children(func() {
 							ui.Row().Style(s.Of(s.Gap(10), s.Align(s.Center))).Children(func() {
-								ui.Button("选择 JSON 文件").Style(s.Of(s.Height(32), s.Padding(0, 14), s.FontSize(13),
-									s.Radius(7), s.Background(colAccentSoft), s.TextColor(colAccentHover),
-									s.BorderWidth(1), s.BorderColor(colAccent))).OnClick(func() {
+								actionButton("选择 JSON 文件", btnSuccess, btnRegular, func() {
 									go func() {
 										paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 											Title:   "选择 JSON 配置文件",
@@ -420,14 +418,14 @@ type statItem struct {
 
 // serviceStatsDialog 复刻 ServiceStatsDialog：80% 宽，ServiceStatsPanel 布局（工具栏 + 表格 + 复制按钮）。
 func serviceStatsDialog(a *App) {
-	dialogFrame(a.StatsDialog, "服务统计", pctW(96), 92, func() { serviceStatsPanel(a, false) }, func() { dlgPrimaryButton("关闭", func() { a.StatsDialog.Set(false) }) })
+	dialogFrame(a.StatsDialog, "服务统计", pctW(96), 92, func() { serviceStatsPanel(a, false) }, nil)
 }
 
 func (a *App) statsView() {
 	a.post = ui.Current().Post
 	applyTheme(ui.Current(), a.Settings.Peek().AppTheme)
 	ui.Column().Style(rootCol).Children(func() {
-		a.windowTitle("服务状态监控", a.statsTarget.ServerName)
+		a.windowTitle("服务统计", a.statsTarget.ServerName)
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16), s.Background(colSurface))).Children(func() { serviceStatsPanel(a, true) })
 	})
 }
@@ -544,9 +542,9 @@ func serviceStatsPanel(a *App, standalone bool) {
 						ui.Text(v.Remark).Style(s.SingleLine(true)).Tooltip(v.Remark)
 					case 6:
 						ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-							toolButton("编辑", func() { openForm(v) })
-							toolButton("删除", func() {
-								confirmDialog(ui.NewSignal(true), "删除服务", "确定删除「"+v.Name+"」吗？", "删除", func() {
+							listButton("编辑", btnInfo, func() { openForm(v) })
+							listButton("删除", btnDanger, func() {
+								confirmDialog(ui.NewSignal(true), "删除", "确定删除「"+v.Name+"」吗？", "删除", func() {
 									go func() {
 										err := a.Client.Delete(withQuery("/api/service-stats", map[string]string{"id": strconv.FormatInt(v.ID, 10), "server_id": strconv.FormatInt(serverID, 10)}), nil)
 										if err != nil {
@@ -564,20 +562,18 @@ func serviceStatsPanel(a *App, standalone bool) {
 		})
 	})
 	// 添加服务表单
-	ui.Dialog(formOpen, func(panel ui.Element) {
+	dialogWithClose(formOpen, func(panel ui.Element) {
 		panel.Style(toolDialogPanelStyle())
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
 			s.Justify(s.SpaceBetween), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 			ui.Text(func() string {
 				if editing.Get() > 0 {
-					return "编辑服务"
+					return "编辑"
 				}
-				return "添加服务"
+				return "添加"
 			}).Style(titleSt)
-			ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).
-				OnClick(func() { formOpen.Set(false) })
 		})
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(14))).Children(func() {
+		ui.Column().Style(s.Of(dialogBodySt, s.Gap(14))).Children(func() {
 			formRow("服务名", func() {
 				ui.TextInput(formName).Placeholder("如：MySQL").Style(inputSt)
 			})
@@ -595,8 +591,7 @@ func serviceStatsPanel(a *App, standalone bool) {
 				ui.TextArea(formRemark).Placeholder("可选").Style(s.Of(s.Width(s.Fill), s.MinHeight(70)))
 			})
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Justify(s.End), s.Background(colSidebar),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+		formFooter(func() {
 			dlgDefaultButton("取消", func() { formOpen.Set(false) })
 			dlgPrimaryButton("保存", func() {
 				p, _ := strconv.Atoi(formPort.Peek())

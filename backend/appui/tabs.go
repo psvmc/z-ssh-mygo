@@ -16,17 +16,17 @@ func (a *App) tabBar() {
 		ui.Dynamic(func() {
 			tabs := a.TerminalTabs.Get()
 			active := a.ActiveTab.Get()
-			tabButton(a.ActiveTab, "main", "服务器列表", false, wrapIcon(iconMonitorSVG), func() { a.ActiveTab.Set("main") }, nil).ContextMenu(a.tabMenu(nil))
+			tabButton(a.ActiveTab, "main", "服务器列表", false, wrapIcon(iconMonitorSVG), func() { a.ActiveTab.Set("main") }, nil).PopoverMenu(a.tabMenu(nil))
 			hidden := overflowTabs(tabs, active, size.Get().Width)
 			for _, t := range tabs {
 				if hidden[t.ID] {
 					continue
 				}
-				tabButton(a.ActiveTab, t.ID, t.ServerName, true, wrapIcon(iconConnectionSVG), func() { a.ActiveTab.Set(t.ID) }, func() { a.closeTerminalTab(t.ID) }).ContextMenu(a.tabMenu(t))
+				tabButton(a.ActiveTab, t.ID, t.ServerName, true, wrapIcon(iconConnectionSVG), func() { a.ActiveTab.Set(t.ID) }, func() { a.closeTerminalTab(t.ID) }).PopoverMenu(a.tabMenu(t))
 			}
 			if len(hidden) > 0 {
 				ui.Spacer()
-				ui.MenuButton("更多 "+strconv.Itoa(len(hidden)), func(m *ui.Menu) {
+				actionMenu("更多 "+strconv.Itoa(len(hidden)), btnToolbar, func(m *ui.Menu) {
 					for _, t := range tabs {
 						if hidden[t.ID] {
 							m.Item(t.ServerName).OnClick(func() { a.ActiveTab.Set(t.ID) })
@@ -79,6 +79,7 @@ func overflowTabs(tabs []*TerminalTab, active string, w float32) map[string]bool
 
 func (a *App) tabMenu(target *TerminalTab) func(*ui.Menu) {
 	return func(m *ui.Menu) {
+		styleMenu(m)
 		tabs := a.TerminalTabs.Peek()
 		i := slices.Index(tabs, target)
 		bulk := func(label string, group []*TerminalTab) {

@@ -9,22 +9,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolDialogShell 工具对话框通用外壳：指定标题/宽度，body 填充内容，右下角关闭按钮。
-func toolDialogShell(panel ui.Element, t *TerminalTab, title string, body func(), footer func()) {
+// toolDialogShell 工具对话框通用外壳：操作跟随内容。
+func toolDialogShell(panel ui.Element, title string, body func(), actions func()) {
 
 	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 		s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 		ui.Text(title).Style(titleSt)
 	})
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16, 20), s.Gap(12))).Children(body)
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-		s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
-		if footer != nil {
-			footer()
-		} else {
-			dlgDefaultButton("关闭", func() { t.dialogOpen.Set("") })
-		}
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16, 20), s.Gap(12))).Children(func() {
+		body()
+		moduleActions(actions)
 	})
 }
 
@@ -85,14 +80,9 @@ func genericToolDialog(app *App, t *TerminalTab, spec *toolSpec, panel ui.Elemen
 	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(dialogHeaderSt).Children(func() {
 		ui.Text(spec.Title).Style(titleSt)
-		ui.Text("×").Style(s.Of(s.FontSize(18), s.TextColor(colTextMuted), s.Cursor(s.CursorPointer))).
-			OnClick(func() { t.dialogOpen.Set("") })
 	})
 	ui.Column().Style(s.Of(dialogBodySt, s.Padding(16, 20), s.Gap(12))).Children(func() {
 		toolDialogBody(app, t, spec)
-	})
-	ui.Row().Style(dialogFooterSt).Children(func() {
-		dlgDefaultButton("关闭", func() { t.dialogOpen.Set("") })
 	})
 }
 
@@ -135,8 +125,9 @@ func systemInfoDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "系统信息", func() {
+	toolDialogShell(panel, toolByID("system-info").Title, func() {
 		openLoad(load)
+		moduleActions(func() { dlgDefaultButton("刷新", load) })
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Background(colSurface), s.Overflow(s.Clip))).Children(func() {
 			ui.Dynamic(func() {
@@ -171,10 +162,7 @@ func systemInfoDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}
 			})
 		})
-	}, func() {
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 // portItem 端口条目。
@@ -210,11 +198,12 @@ func portQueryDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "端口查询", func() {
+	toolDialogShell(panel, toolByID("port-query").Title, func() {
 		openLoad(load)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 			dlgSelect(proto, []string{"all", "TCP", "UDP"}, []string{"全部", "TCP", "UDP"}, 120)
 			dlgSearchInput(keyword, "搜索端口、协议、地址、状态、进程...", 0)
+			dlgDefaultButton("刷新", load)
 		})
 		dlgTableWrap(func() {
 			cols := []ui.TableColumn{
@@ -282,10 +271,7 @@ func portQueryDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).Label("端口列表")
 			})
 		})
-	}, func() {
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 func portStateColor(state string) s.Color {
@@ -337,7 +323,7 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "进程管理", func() {
+	toolDialogShell(panel, toolByID("process-manage").Title, func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -389,10 +375,10 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 						ui.Text(v.Command).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true)))
 					case 7:
 						ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-							coloredToolButton("结束", colDangerText, colSurface, colSurface, func() {
+							listButton("结束", btnDanger, func() {
 								killProc(app, t, v.PID, "TERM")
 							})
-							coloredToolButton("强杀", colDangerText, colSurface, colSurface, func() {
+							listButton("强杀", btnDanger, func() {
 								killProc(app, t, v.PID, "KILL")
 							})
 						})
@@ -400,9 +386,7 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).Label("进程列表")
 			})
 		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 func filterProcs(list []procItem, kw string) []procItem {
@@ -423,7 +407,11 @@ func filterProcs(list []procItem, kw string) []procItem {
 func killProc(app *App, t *TerminalTab, pid int, signal string) {
 	sid := t.SessionID
 	ask := ui.NewSignal(true)
-	confirmDialog(ask, "确认结束进程", "确定结束进程 "+strconv.Itoa(pid)+" 吗？", "确定", func() {
+	label := "结束"
+	if signal == "KILL" {
+		label = "强杀"
+	}
+	confirmDialog(ask, label, "确定"+label+"进程 "+strconv.Itoa(pid)+" 吗？", "确定", func() {
 		go func() {
 			err := app.Client.Post("/api/ssh/process/kill", map[string]any{
 				"session_id": sid, "pid": pid, "signal": signal,
@@ -444,13 +432,14 @@ type ipItem struct {
 	IPType    string `json:"ip_type"`
 }
 
-// ipListDialog 复刻 IPListDialog：60% 宽，接口 / IP类型 / 协议 / IP 地址。
 func ipListDialog(app *App, t *TerminalTab, panel ui.Element) {
 	sessionID := t.SessionID
 	items := ui.NewSignalFunc([]ipItem{}, nil)
 	loading := ui.NewSignal(true)
+	loadError := ui.NewSignal("")
 	load := func() {
-		app.schedule(func() { loading.Set(true) })
+		loading.Set(true)
+		loadError.Set("")
 		go func() {
 			var resp struct {
 				Success bool     `json:"success"`
@@ -459,67 +448,22 @@ func ipListDialog(app *App, t *TerminalTab, panel ui.Element) {
 			err := app.Client.Get(withQuery("/api/ssh/ip-list", map[string]string{"session_id": sessionID}), &resp)
 			app.schedule(func() {
 				loading.Set(false)
-				if err == nil && resp.Success {
-					items.Set(resp.Data)
+				if err != nil {
+					loadError.Set(err.Error())
+					return
 				}
+				if !resp.Success {
+					loadError.Set("无法读取 IP 地址，请重试")
+					return
+				}
+				items.Set(resp.Data)
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "当前服务器 IP 列表", func() {
+	toolDialogShell(panel, toolByID("ip-list").Title, func() {
 		openLoad(load)
-		dlgTableWrap(func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.MaxHeight(420))).Children(func() {
-				cols := []ui.TableColumn{
-					{Title: "网卡", Width: 140},
-					{Title: "IP类型", Width: 0, MinWidth: 120},
-					{Title: "协议", Width: 100},
-					{Title: "IP 地址", Width: 0, MinWidth: 200},
-				}
-				ui.Dynamic(func() {
-					if loading.Get() {
-						dlgEmpty("加载中…")
-						return
-					}
-					list := items.Get()
-					if len(list) == 0 {
-						dlgEmpty("暂无 IP 信息")
-						return
-					}
-					ui.Table(list, func(v ipItem) string { return v.Interface + "|" + v.Address }, cols, func(v ipItem, col int) {
-						switch col {
-						case 0:
-							ui.Text(v.Interface).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-						case 1:
-							tp := v.IPType
-							if tp == "" {
-								tp = inferIPType(v.Address)
-							}
-							fg, bg := colTextMuted, colMuted
-							switch tp {
-							case "公网":
-								fg, bg = colAccentHover, colAccentSoft
-							case "内网":
-								fg, bg = colInfoText, colInfoSoft
-							case "Docker":
-								fg, bg = colPurpleText, colPurpleSoft
-							}
-							dlgTag(tp, fg, bg)
-						case 2:
-							ui.Text(v.Family).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-						case 3:
-							ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
-								ui.Text(v.Address).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-								copyChip(app, v.Address)
-							})
-						}
-					}).Label("IP 列表")
-				})
-			})
-		})
-	}, func() {
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+		ipAddressView(items, loading, loadError, load)
+	}, nil)
 }
 
 func inferIPType(addr string) string {
@@ -579,7 +523,7 @@ func dirUsageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "目录占用分析", func() {
+	toolDialogShell(panel, toolByID("dir-usage").Title, func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -595,7 +539,8 @@ func dirUsageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				ui.TextInput(pathInput).Placeholder("目录路径，如 /root 或 /data").
 					OnSubmit(func() { load() }).Style(s.Of(s.Grow(1), s.MinWidth(120)))
 			})
-			dlgPrimaryButton("分析", func() { load() })
+			dlgPrimaryButton("分析", load)
+			dlgDefaultButton("刷新", load)
 			dlgDefaultButton("最大文件", func() { largestFiles(app, sessionID, pathInput.Peek()) })
 			dlgDefaultButton("/root", func() { pathInput.Set("/root"); load() })
 			dlgDefaultButton("/data", func() { pathInput.Set("/data"); load() })
@@ -655,14 +600,14 @@ func dirUsageDialog(app *App, t *TerminalTab, panel ui.Element) {
 						})
 					case 5:
 						ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-							toolButton("复制", func() {
+							listButton("复制", btnInfo, func() {
 								if c := ui.Current(); c != nil {
 									c.WriteClipboard(v.Path)
 								}
 								app.schedule(func() { toast("路径已复制") })
 							})
 							if v.Kind != "file" {
-								toolButton("进入", func() {
+								listButton("进入", btnInfo, func() {
 									pathInput.Set(v.Path)
 									load()
 								})
@@ -672,10 +617,7 @@ func dirUsageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).Label("目录占用")
 			})
 		})
-	}, func() {
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 func rowNumber(list []dirUsageItem, key string) int {
@@ -694,14 +636,14 @@ type commandHistoryItem struct {
 	ExecutedAt string `json:"executed_at"`
 }
 
-// commandHistoryDialog 复刻 CommandHistoryDialog：78% 宽、搜索 + 表格 + 重放。
 func commandHistoryDialog(app *App, t *TerminalTab, panel ui.Element) {
 	sessionID := t.SessionID
 	items := ui.NewSignalFunc([]commandHistoryItem{}, nil)
 	loading := ui.NewSignal(true)
-	keyword := ui.NewSignal("")
+	loadError := ui.NewSignal("")
 	load := func() {
-		app.schedule(func() { loading.Set(true) })
+		loading.Set(true)
+		loadError.Set("")
 		go func() {
 			var resp struct {
 				Success bool                 `json:"success"`
@@ -710,63 +652,22 @@ func commandHistoryDialog(app *App, t *TerminalTab, panel ui.Element) {
 			err := app.Client.Get(withQuery("/api/ssh/command-history", map[string]string{"session_id": sessionID}), &resp)
 			app.schedule(func() {
 				loading.Set(false)
-				if err == nil && resp.Success {
-					items.Set(resp.Items)
+				if err != nil {
+					loadError.Set(err.Error())
+					return
 				}
+				if !resp.Success {
+					loadError.Set("无法读取历史命令，请重试")
+					return
+				}
+				items.Set(resp.Items)
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "历史命令", func() {
+	toolDialogShell(panel, toolByID("command-history").Title, func() {
 		openLoad(load)
-		dlgToolbar(func() {
-			dlgToolbarMain(func() {
-				dlgSearchInput(keyword, "搜索命令...", 0)
-			})
-			dlgDefaultButton("刷新", func() { load() })
-		})
-		dlgTableWrap(func() {
-			cols := []ui.TableColumn{
-				{Title: "命令", Width: 0, MinWidth: 320},
-				{Title: "操作", Width: 110, Align: s.Center},
-			}
-			ui.Dynamic(func() {
-				if loading.Get() {
-					dlgEmpty("加载中…")
-					return
-				}
-				list := items.Get()
-				q := strings.ToLower(strings.TrimSpace(keyword.Get()))
-				shown := make([]commandHistoryItem, 0, len(list))
-				for _, it := range list {
-					if q == "" || strings.Contains(strings.ToLower(it.Command), q) {
-						shown = append(shown, it)
-					}
-				}
-				if len(shown) == 0 {
-					dlgEmpty("暂无历史命令")
-					return
-				}
-				ui.Table(shown, func(v commandHistoryItem) string { return v.Command }, cols, func(v commandHistoryItem, col int) {
-					switch col {
-					case 0:
-						ui.Text(v.Command).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.SingleLine(true)))
-					case 1:
-						ui.Row().Style(s.Of(s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-							toolButton("重新执行", func() {
-								t.runCommand(v.Command)
-								t.dialogOpen.Set("")
-							})
-						})
-					}
-				}).OnActivate(func(v commandHistoryItem) {
-					t.runCommand(v.Command)
-					t.dialogOpen.Set("")
-				}).Label("历史命令")
-			})
-		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+		commandHistoryView(items, loading, loadError, load, func(cmd string) { t.runCommand(cmd); t.dialogOpen.Set("") })
+	}, nil)
 }
 
 // journalLogDialog 复刻 JournalLogDialog：85% 宽、单位/级别/时间工具栏 + 输出框。
@@ -807,7 +708,7 @@ func journalLogDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "系统日志", func() {
+	toolDialogShell(panel, toolByID("journal-log").Title, func() {
 		openLoad(load)
 		dlgToolbar(func() {
 			dlgToolbarMain(func() {
@@ -818,7 +719,14 @@ func journalLogDialog(app *App, t *TerminalTab, panel ui.Element) {
 				dlgSelect(since, []string{"", "1 hour ago", "24 hours ago", "7 days ago"},
 					[]string{"最近 200 行", "最近 1 小时", "最近 24 小时", "最近 7 天"}, 150)
 			})
-			dlgPrimaryButton("加载", func() { load() })
+			dlgPrimaryButton("加载", load)
+			dlgDefaultButton("复制", func() {
+				if c := ui.Current(); c != nil && logText.Peek() != "" {
+					c.WriteClipboard(logText.Peek())
+					app.schedule(func() { toast("已复制") })
+				}
+			})
+
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Radius(8),
 			s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colTermScreenBG), s.Overflow(s.Clip))).Children(func() {
@@ -836,15 +744,7 @@ func journalLogDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 			})
 		})
-	}, func() {
-		dlgDefaultButton("复制", func() {
-			if c := ui.Current(); c != nil && logText.Peek() != "" {
-				c.WriteClipboard(logText.Peek())
-				app.schedule(func() { toast("已复制") })
-			}
-		})
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 // networkDiagDialog 复刻 NetworkDiagDialog：72% 宽、Ping/DNS/HTTP/路由 分段 + 输入 + 诊断 + 输出。
@@ -895,7 +795,7 @@ func networkDiagDialog(app *App, t *TerminalTab, panel ui.Element) {
 		}()
 	}
 	ui.Watch(tab.Get, func(int, int) { output.Set("") })
-	dialogFrameSwitchTool(panel, "网络诊断", tab, labels, func() {
+	dialogFrameSwitchTool(panel, toolByID("network-diag").Title, tab, labels, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.DynamicOn(tab.Get, func(idx int) {
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
@@ -912,6 +812,8 @@ func networkDiagDialog(app *App, t *TerminalTab, panel ui.Element) {
 							OnSubmit(func() { run() }).Style(s.Grow(1))
 					}
 					dlgPrimaryButton(buttons[idx], run).Disabled(loading.Get)
+					dlgDefaultButton("复制结果", func() { ui.Current().WriteClipboard(output.Peek()); toast("已复制") }).Disabled(func() bool { return output.Get() == "" })
+
 				})
 			})
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 14), s.Radius(8),
@@ -929,178 +831,7 @@ func networkDiagDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 			})
 		})
-	}, func() {
-		dlgDefaultButton("复制结果", func() { ui.Current().WriteClipboard(output.Peek()); toast("已复制") }).Disabled(func() bool { return output.Get() == "" })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
-}
-
-// monitorData 资源监控数据。
-type monitorData struct {
-	CPU struct {
-		UsagePercent float64 `json:"usage_percent"`
-	} `json:"cpu"`
-	Memory struct {
-		UsagePercent float64 `json:"usage_percent"`
-		UsedMB       float64 `json:"used_mb"`
-		TotalMB      float64 `json:"total_mb"`
-		FreeMB       float64 `json:"free_mb"`
-	} `json:"memory"`
-	Disks []struct {
-		MountedOn    string  `json:"mounted_on"`
-		Filesystem   string  `json:"filesystem"`
-		UsagePercent float64 `json:"usage_percent"`
-		UsedMB       float64 `json:"used_mb"`
-		SizeMB       float64 `json:"size_mb"`
-		AvailMB      float64 `json:"avail_mb"`
-	} `json:"disks"`
-	TopCPU []struct {
-		Name       string  `json:"name"`
-		Command    string  `json:"command"`
-		CPUPercent float64 `json:"cpu_percent"`
-		MemoryMB   float64 `json:"memory_mb"`
-	} `json:"top_cpu_processes"`
-	TopMem []struct {
-		Name       string  `json:"name"`
-		Command    string  `json:"command"`
-		CPUPercent float64 `json:"cpu_percent"`
-		MemoryMB   float64 `json:"memory_mb"`
-	} `json:"top_memory_processes"`
-}
-
-// serverMonitorDialog 复刻 ServerMonitorDialog：90% 宽、总览/内存排行/CPU 排行分段。
-func serverMonitorDialog(app *App, t *TerminalTab, panel ui.Element) {
-	tab := ui.NewSignal(0)
-	data := ui.NewSignalFunc(monitorData{}, nil)
-	loading := ui.NewSignal(true)
-	sid := t.SessionID
-	var timer *time.Timer
-	var closed, running bool
-	stamp := ui.NewSignal("刷新中…")
-	ui.OnCleanup(func() {
-		closed = true
-		if timer != nil {
-			timer.Stop()
-		}
-	})
-	var load func()
-	load = func() {
-		if closed || running || sid != t.SessionID {
-			return
-		}
-		if timer != nil {
-			timer.Stop()
-		}
-		running = true
-		stamp.Set("刷新中…")
-		go func() {
-			var resp struct{ Data monitorData }
-			err := app.Client.Get(withQuery("/api/ssh/monitor", map[string]string{"session_id": sid}), &resp)
-			app.schedule(func() {
-				running = false
-				if closed {
-					return
-				}
-				loading.Set(false)
-				if err == nil {
-					data.Set(resp.Data)
-					stamp.Set("自动刷新 · " + time.Now().Format("15:04:05"))
-				} else {
-					stamp.Set(err.Error())
-				}
-				timer = time.AfterFunc(5*time.Second, func() { app.schedule(load) })
-			})
-		}()
-	}
-	dialogFrameSwitchTool(panel, "服务器监控", tab, []string{"总览", "内存占用排行", "CPU占用排行"}, func() {
-		ui.Dynamic(func() {
-			idx := tab.Get()
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Overflow(s.Scroll))).Children(func() {
-				if loading.Get() {
-					dlgEmpty("加载中…")
-					return
-				}
-				d := data.Get()
-				switch idx {
-				case 0:
-					ui.Text("CPU").Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
-					monitorBar(d.CPU.UsagePercent, "")
-					ui.Text("内存").Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
-					monitorBar(d.Memory.UsagePercent, "已用 "+formatSize(int64(d.Memory.UsedMB*1024*1024))+
-						" / 共 "+formatSize(int64(d.Memory.TotalMB*1024*1024))+
-						"（空闲 "+formatSize(int64(d.Memory.FreeMB*1024*1024))+"）")
-					ui.Text("磁盘").Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText)))
-					for _, disk := range d.Disks {
-						ui.Text(disk.MountedOn + "  (" + disk.Filesystem + ")").Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-						monitorBar(disk.UsagePercent, "已用 "+formatSize(int64(disk.UsedMB*1024*1024))+
-							" / 共 "+formatSize(int64(disk.SizeMB*1024*1024))+
-							"（可用 "+formatSize(int64(disk.AvailMB*1024*1024))+"）")
-					}
-				case 1:
-					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-						if len(d.TopMem) == 0 {
-							dlgEmpty("暂无进程数据")
-						}
-						for _, p := range d.TopMem {
-							ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.BorderWidth(1),
-								s.BorderColor(colBorder), s.Background(colSurface), s.Gap(10), s.Align(s.Center))).Children(func() {
-								ui.Text(p.Name).Style(s.Of(s.Grow(1), s.FontSize(13), s.TextColor(colText), s.SingleLine(true)))
-								ui.Text(p.Command).Style(s.Of(subtleSt, s.SingleLine(true), s.MaxWidth(360))).Tooltip(p.Command)
-								if p.Command != "" {
-									toolLink("复制命令", colInfoText, func() { ui.Current().WriteClipboard(p.Command); toast("已复制") })
-								}
-								ui.Text(formatSize(int64(p.MemoryMB * 1024 * 1024))).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInfoText)))
-							})
-						}
-					})
-				case 2:
-					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-						if len(d.TopCPU) == 0 {
-							dlgEmpty("暂无进程数据")
-						}
-						for _, p := range d.TopCPU {
-							ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.BorderWidth(1),
-								s.BorderColor(colBorder), s.Background(colSurface), s.Gap(10), s.Align(s.Center))).Children(func() {
-								ui.Text(p.Name).Style(s.Of(s.Grow(1), s.FontSize(13), s.TextColor(colText), s.SingleLine(true)))
-								ui.Text(p.Command).Style(s.Of(subtleSt, s.SingleLine(true), s.MaxWidth(360))).Tooltip(p.Command)
-								if p.Command != "" {
-									toolLink("复制命令", colInfoText, func() { ui.Current().WriteClipboard(p.Command); toast("已复制") })
-								}
-								ui.Textf("%.1f%%", p.CPUPercent).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colWarningText)))
-							})
-						}
-					})
-				}
-			})
-		})
-	}, func() {
-		ui.Text(stamp).Style(subtleSt)
-		ui.Spacer()
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
-	openLoad(load)
-}
-
-func monitorBar(pct float64, detail string) {
-	if pct < 0 {
-		pct = 0
-	}
-	if pct > 100 {
-		pct = 100
-	}
-	fg := colAccent
-	if pct >= 90 {
-		fg = colDangerText
-	} else if pct >= 70 {
-		fg = colWarningText
-	}
-	ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(18), s.Radius(9), s.Background(colBorder), s.Overflow(s.Clip))).Children(func() {
-		ui.Box().Style(s.Of(s.Width(s.Percent(float32(pct))), s.Height(18), s.Background(fg)))
-	})
-	if detail != "" {
-		ui.Text(detail).Style(subtleSt)
-	}
+	}, nil)
 }
 
 // timeSyncInfo 时间同步信息。
@@ -1159,8 +890,9 @@ func timeSyncDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	toolDialogShell(panel, t, "系统时间 / 时区 / NTP", func() {
+	toolDialogShell(panel, toolByID("time-sync").Title, func() {
 		openLoad(load)
+		moduleActions(func() { dlgDefaultButton("刷新", load) })
 		ui.Dynamic(func() {
 			if loading.Get() {
 				dlgEmpty("加载中…")
@@ -1241,10 +973,7 @@ func timeSyncDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 			})
 		})
-	}, func() {
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 // memoryOverview 内存概览。
@@ -1317,7 +1046,7 @@ func memoryDiagnoseDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	dialogFrameSwitchTool(panel, "内存 / Swap / OOM 排查", tab, labels, func() {
+	dialogFrameSwitchTool(panel, toolByID("memory-diagnose").Title, tab, labels, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.Dynamic(func() {
 				if loading.Get() {
@@ -1402,9 +1131,7 @@ func memoryDiagnoseDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 			})
 		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 	openLoad(load)
 }
 
@@ -1467,7 +1194,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "定时任务管理", func() {
+	toolDialogShell(panel, toolByID("crontab").Title, func() {
 		openLoad(load)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 			dlgSearchInput(keyword, "搜索任务...", 0)
@@ -1515,7 +1242,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 						ui.Text(v.User).Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
 					case 3:
 						ui.Row().Style(s.Of(s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-							coloredToolButton("删除", colDangerText, colSurface, colSurface, func() {
+							listButton("删除", btnDanger, func() {
 								go func() {
 									err := app.Client.Post("/api/ssh/crontab-delete", map[string]any{
 										"session_id": sessionID, "line_number": v.LineNumber,
@@ -1534,13 +1261,13 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).Label("定时任务")
 			})
 		})
-		ui.Dialog(addOpen, func(panel ui.Element) {
+		dialogWithClose(addOpen, func(panel ui.Element) {
 			panel.Style(toolDialogPanelStyle())
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
 				s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Align(s.Center))).Children(func() {
-				ui.Text("添加定时任务").Style(titleSt)
+				ui.Text("添加任务").Style(titleSt)
 			})
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(14))).Children(func() {
+			ui.Column().Style(s.Of(dialogBodySt, s.Gap(14))).Children(func() {
 				formRow("Cron 表达式", func() {
 					ui.TextInput(newSchedule).Placeholder("*/5 * * * *").Style(inputSt)
 				})
@@ -1548,8 +1275,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					ui.TextInput(newCommand).Placeholder("命令内容").Style(inputSt)
 				})
 			})
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Justify(s.End), s.Background(colSidebar),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+			formFooter(func() {
 				dlgDefaultButton("取消", func() { addOpen.Set(false) })
 				dlgPrimaryButton("添加", func() {
 					go func() {
@@ -1568,197 +1294,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 			})
 		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
-}
-
-// firewallRule 防火墙规则。
-type firewallRule struct {
-	Num         int    `json:"num"`
-	Chain       string `json:"chain"`
-	Target      string `json:"target"`
-	Protocol    string `json:"protocol"`
-	Source      string `json:"source"`
-	Destination string `json:"destination"`
-	Port        string `json:"port"`
-	Extra       string `json:"extra"`
-}
-
-// firewallManageDialog 复刻 FirewallManageDialog：85% 宽、表/链筛选 + 搜索 + 刷新/添加 + 表格。
-func firewallManageDialog(app *App, t *TerminalTab, panel ui.Element) {
-	sessionID := t.SessionID
-	items := ui.NewSignalFunc([]firewallRule{}, nil)
-	loading := ui.NewSignal(true)
-	tableSel := ui.NewSignal("filter")
-	chainSel := ui.NewSignal("all")
-	keyword := ui.NewSignal("")
-	addOpen := ui.NewSignal(false)
-	newTable := ui.NewSignal("filter")
-	newChain := ui.NewSignal("INPUT")
-	newTarget := ui.NewSignal("ACCEPT")
-	newProtocol := ui.NewSignal("tcp")
-	newSource := ui.NewSignal("")
-	newPort := ui.NewSignal("")
-	load := func() {
-		app.schedule(func() { loading.Set(true) })
-		go func() {
-			var resp struct {
-				Success bool           `json:"success"`
-				Rules   []firewallRule `json:"rules"`
-			}
-			err := app.Client.Post("/api/ssh/iptables-list", map[string]any{
-				"session_id": sessionID, "table": tableSel.Peek(),
-			}, &resp)
-			app.schedule(func() {
-				loading.Set(false)
-				if err == nil && resp.Success {
-					items.Set(resp.Rules)
-				}
-			})
-		}()
-	}
-	toolDialogShell(panel, t, "防火墙规则管理", func() {
-		openLoad(load)
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			dlgSelect(tableSel, []string{"filter", "nat", "mangle"}, []string{"filter", "nat", "mangle"}, 110)
-			dlgSelect(chainSel, []string{"all", "INPUT", "OUTPUT", "FORWARD"}, []string{"全部", "INPUT", "OUTPUT", "FORWARD"}, 120)
-			dlgSearchInput(keyword, "搜索规则...", 0)
-			dlgDefaultButton("刷新", func() { load() })
-			dlgSuccessButton("+ 添加规则", func() { addOpen.Set(true) })
-		})
-		dlgTableWrap(func() {
-			cols := []ui.TableColumn{
-				{Title: "#", Width: 60},
-				{Title: "链", Width: 100},
-				{Title: "目标", Width: 100},
-				{Title: "协议", Width: 80},
-				{Title: "源地址", Width: 0, MinWidth: 140},
-				{Title: "目标地址", Width: 0, MinWidth: 140},
-				{Title: "端口", Width: 90},
-				{Title: "操作", Width: 100, Align: s.Center},
-			}
-			ui.Dynamic(func() {
-				if loading.Get() {
-					dlgEmpty("加载中…")
-					return
-				}
-				list := items.Get()
-				if len(list) == 0 {
-					dlgEmpty("暂无防火墙规则")
-					return
-				}
-				q := strings.ToLower(strings.TrimSpace(keyword.Get()))
-				cf := chainSel.Get()
-				shown := make([]firewallRule, 0, len(list))
-				for _, it := range list {
-					if cf != "all" && it.Chain != cf {
-						continue
-					}
-					if q != "" && !strings.Contains(strings.ToLower(it.Chain+" "+it.Target+" "+it.Protocol+" "+it.Source+" "+it.Destination+" "+it.Port), q) {
-						continue
-					}
-					shown = append(shown, it)
-				}
-				if len(shown) == 0 {
-					dlgEmpty("没有匹配的规则")
-					return
-				}
-				ui.Table(shown, func(v firewallRule) string { return v.Chain + "|" + strconv.Itoa(v.Num) }, cols, func(v firewallRule, col int) {
-					switch col {
-					case 0:
-						ui.Text(strconv.Itoa(v.Num)).Style(subtleSt)
-					case 1:
-						ui.Text(v.Chain).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-					case 2:
-						fg := colTextMuted
-						switch v.Target {
-						case "ACCEPT":
-							fg = colAccentHover
-						case "DROP", "REJECT":
-							fg = colDangerText
-						}
-						ui.Text(v.Target).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fg)))
-					case 3:
-						ui.Text(v.Protocol).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-					case 4:
-						ui.Text(v.Source).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.SingleLine(true)))
-					case 5:
-						ui.Text(v.Destination).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.SingleLine(true)))
-					case 6:
-						ui.Text(v.Port).Style(s.Of(s.FontSize(12), s.TextColor(colText)))
-					case 7:
-						ui.Row().Style(s.Of(s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-							coloredToolButton("删除", colDangerText, colSurface, colSurface, func() {
-								ask := ui.NewSignal(true)
-								confirmDialog(ask, "确认删除", "确定删除该规则吗？", "删除", func() {
-									go func() {
-										err := app.Client.Post("/api/ssh/iptables-delete", map[string]any{
-											"session_id": sessionID, "table": tableSel.Peek(),
-											"chain": v.Chain, "rule_num": v.Num,
-										}, nil)
-										app.postError(err)
-										if err == nil {
-											app.schedule(func() {
-												toast("已删除")
-												load()
-											})
-										}
-									}()
-								})
-							})
-						})
-					}
-				}).Label("防火墙规则")
-			})
-		})
-		ui.Dialog(addOpen, func(panel ui.Element) {
-			panel.Style(toolDialogPanelStyle())
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
-				s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Align(s.Center))).Children(func() {
-				ui.Text("添加防火墙规则").Style(titleSt)
-			})
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(12))).Children(func() {
-				formRow("表", func() {
-					dlgSelect(newTable, []string{"filter", "nat", "mangle"}, []string{"filter", "nat", "mangle"}, 160)
-				})
-				formRow("链", func() {
-					dlgSelect(newChain, []string{"INPUT", "OUTPUT", "FORWARD"}, []string{"INPUT", "OUTPUT", "FORWARD"}, 160)
-				})
-				formRow("目标", func() {
-					dlgSelect(newTarget, []string{"ACCEPT", "DROP", "REJECT"}, []string{"ACCEPT", "DROP", "REJECT"}, 160)
-				})
-				formRow("协议", func() {
-					dlgSelect(newProtocol, []string{"tcp", "udp", "icmp", "all"}, []string{"tcp", "udp", "icmp", "all"}, 160)
-				})
-				formRow("来源", func() { ui.TextInput(newSource).Placeholder("0.0.0.0/0").Style(inputSt) })
-				formRow("端口", func() { ui.TextInput(newPort).Placeholder("如 80 或 8000:9000").Style(inputSt) })
-			})
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Justify(s.End), s.Background(colSidebar),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
-				dlgDefaultButton("取消", func() { addOpen.Set(false) })
-				dlgPrimaryButton("添加", func() {
-					go func() {
-						err := app.Client.Post("/api/ssh/iptables-add", map[string]any{
-							"session_id": sessionID, "table": newTable.Peek(), "chain": newChain.Peek(),
-							"target": newTarget.Peek(), "protocol": newProtocol.Peek(),
-							"source": newSource.Peek(), "port": newPort.Peek(),
-						}, nil)
-						app.postError(err)
-						if err == nil {
-							app.schedule(func() {
-								addOpen.Set(false)
-								toast("已添加")
-								load()
-							})
-						}
-					}()
-				})
-			})
-		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 // diskNode 磁盘树节点。
@@ -1806,8 +1342,9 @@ func diskManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "磁盘管理", func() {
+	toolDialogShell(panel, toolByID("disk-manage").Title, func() {
 		openLoad(load)
+		moduleActions(func() { dlgDefaultButton("刷新", load) })
 		dlgTableWrap(func() {
 			cols := []ui.TableColumn{
 				{Title: "名称", Width: 0, MinWidth: 320},
@@ -1875,10 +1412,7 @@ func diskManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).Label("磁盘管理")
 			})
 		})
-	}, func() {
-		dlgDefaultButton("刷新", func() { load() })
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 func diskKindLabel(kind string) string {
@@ -1958,7 +1492,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	dialogFrameSwitchTool(panel, "用户管理", tab, []string{"用户", "用户组"}, func() {
+	dialogFrameSwitchTool(panel, toolByID("user-manage").Title, tab, []string{"用户", "用户组"}, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 				ui.Dynamic(func() {
@@ -2007,7 +1541,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 								{Title: "登录 Shell", Width: 0, MinWidth: 150},
 								{Title: "所属组", Width: 0, MinWidth: 150},
 								{Title: "状态", Width: 90},
-								{Title: "操作", Width: 240},
+								{Title: "操作", Width: 260},
 							}
 							ui.Table(list, func(v userInfo) string { return v.Name }, cols, func(v userInfo, col int) {
 								switch col {
@@ -2039,17 +1573,17 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 									dlgTag(label, fg, bg)
 								case 6:
 									ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-										toolLink("改密", colAccentHover, func() { userForm("修改密码", v.Name, act) })
-										toolLink("Shell", colInfoText, func() { editAccount(v, "登录 Shell", act) })
-										toolLink("组", colInfoText, func() { editAccount(v, "所属组", act) })
+										listButton("改密", btnSuccess, func() { userForm("修改密码", v.Name, act) })
+										listButton("Shell", btnInfo, func() { editAccount(v, "登录 Shell", act) })
+										listButton("组", btnInfo, func() { editAccount(v, "所属组", act) })
 										label, op := "锁定", "lock"
 										if v.Status == "locked" {
 											label, op = "解锁", "unlock"
 										}
-										toolLink(label, colWarningText, func() {
-											confirmDialog(ui.NewSignal(true), label+"用户", label+" "+v.Name+"？", "确定", func() { act("/api/ssh/users/update", map[string]any{"username": v.Name, "action": op}) })
+										listButton(label, btnWarning, func() {
+											confirmDialog(ui.NewSignal(true), label, label+" "+v.Name+"？", "确定", func() { act("/api/ssh/users/update", map[string]any{"username": v.Name, "action": op}) })
 										})
-										toolLink("删除", colDangerText, func() { editAccount(v, "删除用户", act) })
+										listButton("删除", btnDanger, func() { editAccount(v, "删除用户", act) })
 									})
 								}
 							}).Label("用户列表")
@@ -2088,9 +1622,9 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 								case 2:
 									ui.Text(strings.Join(v.Members, ", ")).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true)))
 								case 3:
-									coloredToolButton("删除", colDangerText, colSurface, colSurface, func() {
+									listButton("删除", btnDanger, func() {
 										ask := ui.NewSignal(true)
-										confirmDialog(ask, "确认删除", "确定删除用户组 "+v.Name+" 吗？", "删除", func() {
+										confirmDialog(ask, "删除", "确定删除用户组 "+v.Name+" 吗？", "删除", func() {
 											act("/api/ssh/users/group-delete", map[string]any{"name": v.Name})
 										})
 									})
@@ -2101,9 +1635,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}
 			})
 		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 	openLoad(load)
 }
 
@@ -2116,11 +1648,11 @@ type shellJob struct {
 	Command string `json:"command"`
 }
 
-// shellJobManageDialog 复刻 ShellJobManageDialog：85% 宽、表格 + fg/bg 操作。
 func shellJobManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 	sessionID := t.SessionID
 	items := ui.NewSignalFunc([]shellJob{}, nil)
 	loading := ui.NewSignal(true)
+	loadError := ui.NewSignal("")
 	busy, suspended := ui.NewSignal(false), ui.NewSignal(false)
 	first := true
 	load := func() {
@@ -2129,7 +1661,8 @@ func shellJobManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			auto = "1"
 			first = false
 		}
-		app.schedule(func() { loading.Set(true) })
+		loading.Set(true)
+		loadError.Set("")
 		go func() {
 			var resp struct {
 				Success bool `json:"success"`
@@ -2144,11 +1677,17 @@ func shellJobManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}), &resp)
 			app.schedule(func() {
 				loading.Set(false)
-				if err == nil && resp.Success {
-					items.Set(resp.Data.Jobs)
-					busy.Set(resp.Data.Busy)
-					suspended.Set(resp.Data.Suspended)
+				if err != nil {
+					loadError.Set(err.Error())
+					return
 				}
+				if !resp.Success {
+					loadError.Set("无法读取任务，请重试")
+					return
+				}
+				items.Set(resp.Data.Jobs)
+				busy.Set(resp.Data.Busy)
+				suspended.Set(resp.Data.Suspended)
 			})
 		}()
 	}
@@ -2170,83 +1709,10 @@ func shellJobManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}()
 	}
-	toolDialogShell(panel, t, "任务管理", func() {
+	toolDialogShell(panel, toolByID("shell-job-manage").Title, func() {
 		openLoad(load)
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
-			ui.Dynamic(func() {
-				if busy.Get() {
-					dlgTag("终端忙碌", colWarningText, colWarningSoft)
-				} else if suspended.Get() {
-					dlgTag("已暂停前台任务", colInfoText, colInfoSoft)
-				} else {
-					ui.Text("Shell 作业（jobs）").Style(subtleSt)
-				}
-				if n := len(items.Get()); n > 0 {
-					ui.Textf("%d 个任务", n).Style(subtleSt)
-				}
-			})
-			ui.Spacer()
-			dlgDefaultButton("刷新", func() { load() })
-		})
-		dlgTableWrap(func() {
-			cols := []ui.TableColumn{
-				{Title: "类型", Width: 80},
-				{Title: "#", Width: 56},
-				{Title: "PID", Width: 90},
-				{Title: "状态", Width: 140},
-				{Title: "命令", Width: 0, MinWidth: 260},
-				{Title: "操作", Width: 160, Align: s.Center},
-			}
-			ui.Dynamic(func() {
-				if loading.Get() {
-					dlgEmpty("加载中…")
-					return
-				}
-				list := items.Get()
-				if len(list) == 0 {
-					dlgEmpty("暂无后台任务")
-					return
-				}
-				ui.Table(list, func(v shellJob) string { return v.Kind + "|" + strconv.Itoa(v.JobNum) + "|" + strconv.Itoa(v.PID) }, cols, func(v shellJob, col int) {
-					switch col {
-					case 0:
-						fg, bg := colInfoText, colInfoSoft
-						label := "前台"
-						switch v.Kind {
-						case "suspended":
-							fg, bg, label = colWarningText, colWarningSoft, "挂起"
-						case "background":
-							fg, bg, label = colPurpleText, colPurpleSoft, "后台"
-						}
-						dlgTag(label, fg, bg)
-					case 1:
-						ui.Text(strconv.Itoa(v.JobNum)).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-					case 2:
-						ui.Text(strconv.Itoa(v.PID)).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
-					case 3:
-						ui.Text(v.State).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true)))
-					case 4:
-						ui.Text(v.Command).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.SingleLine(true)))
-					case 5:
-						ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-							if v.Kind == "foreground" {
-								toolLink("转后台", colWarningText, func() { act("to_background", v.JobNum) })
-								return
-							}
-							if v.JobNum > 0 {
-								toolLink("转前台", colInfoText, func() { act("fg", v.JobNum) })
-								if v.Kind == "suspended" {
-									toolLink("转后台", colAccentHover, func() { act("bg", v.JobNum) })
-								}
-							}
-						})
-					}
-				}).Label("后台任务")
-			})
-		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+		shellJobsView(items, loading, loadError, busy, suspended, load, act)
+	}, nil)
 }
 
 // logAnalysisDialog 复刻 LogAnalysisDialog：80% 宽、文件路径 + 行数 + 分析按钮 + 结果表格。
@@ -2288,7 +1754,7 @@ func logAnalysisDialog(app *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, t, "项目日志", func() {
+	toolDialogShell(panel, toolByID("log-analysis").Title, func() {
 		logBrowser(app, sessionID, path)
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 
@@ -2330,9 +1796,7 @@ func logAnalysisDialog(app *App, t *TerminalTab, panel ui.Element) {
 				}).Label("日志分析")
 			})
 		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 }
 
 // nginxManageDialog 复刻 NginxManageDialog：88% 宽、证书管理/服务管理 分段。
@@ -2388,7 +1852,7 @@ func nginxManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		}()
 	}
 	ui.Watch(tab.Get, func(int, int) { load() })
-	dialogFrameSwitchTool(panel, "Nginx 管理", tab, []string{"证书管理", "服务管理"}, func() {
+	dialogFrameSwitchTool(panel, toolByID("nginx-manage").Title, tab, []string{"证书管理", "服务管理"}, func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 				ui.Text("配置目录").Style(labelSt)
@@ -2455,9 +1919,7 @@ func nginxManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 			})
 		})
-	}, func() {
-		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
-	})
+	}, nil)
 	openLoad(load)
 }
 
@@ -2470,24 +1932,17 @@ func openLoad(load func()) {
 
 // dialogFrameSwitchTool 工具对话框的分段头部外壳：open 由 t.dialogOpen 等于 id 驱动。
 func dialogFrameSwitchTool(panel ui.Element, title string,
-	tabs *ui.Signal[int], labels []string, body func(), footer func()) {
+	tabs *ui.Signal[int], labels []string, body func(), actions func()) {
 
 	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 		s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 28, 0, 0))).Children(func() {
-			ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Align(s.Center))).
-				Children(func() {
-					ui.Text(title).Style(s.Of(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colText), s.NoWrap(true)))
-				})
-			segmentedTabs(tabs, labels)
-		})
+		centeredDialogTabs(title, tabs, labels)
 	})
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16, 20), s.Gap(12))).Children(body)
-	if footer != nil {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 20), s.Gap(10), s.Align(s.Center), s.Justify(s.End),
-			s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(footer)
-	}
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16, 20), s.Gap(12))).Children(func() {
+		body()
+		moduleActions(actions)
+	})
 }
 
 // toolDialogPanelStyle 所有工具弹窗统一尺寸：窗口宽度 96%、高度 92%。
