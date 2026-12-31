@@ -183,7 +183,7 @@ func firewallList(list []firewallRule, chain, keyword string, remove func(firewa
 			{Title: "端口", Width: 106},
 			{Title: "操作", Width: 80, Align: s.Center},
 		}
-		ui.Table(shown, func(v firewallRule) string { return v.Chain + "|" + strconv.Itoa(v.Num) }, cols, func(v firewallRule, col int) {
+		dialogTable(shown, func(v firewallRule) string { return v.Chain + "|" + strconv.Itoa(v.Num) }, cols, func(v firewallRule, col int) {
 			cell := func(value string) {
 				if value == "" {
 					ui.Text("—").Style(subtleSt)
@@ -216,7 +216,7 @@ func firewallList(list []firewallRule, chain, keyword string, remove func(firewa
 			case 7:
 				listButton("删除", btnDanger, func() { remove(v) })
 			}
-		}).RowHeight(40).Label("防火墙规则")
+		}).Label("防火墙规则")
 	})
 }
 

@@ -50,8 +50,7 @@ func dialogFrameContract(o dialogFrameOpts) {
 		panel.Style(st)
 
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Gap(8),
-			s.Align(s.Center), s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0),
-			s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
+			s.Align(s.Center), s.Background(colSidebar), dialogHeaderDivider, s.Shrink(0))).Children(func() {
 			if o.header != nil {
 				o.header()
 			} else {
@@ -195,6 +194,25 @@ func dlgEmpty(desc string) ui.Element {
 		})
 }
 
+var (
+	dialogRowHover    = s.LightDark(s.Hex("#ebf8f0"), s.Hex("#2b3e3e"))
+	dialogRowSelected = s.LightDark(s.Hex("#dcf6e6"), s.Hex("#305149"))
+	dialogRowStyle    = s.Of(s.BorderWidth(0, 0, .5, 0),
+		s.BorderColor(s.LightDark(s.Hex("#edf0f4"), s.Hex("#343e48"))),
+		s.Hover(s.Background(dialogRowHover)))
+)
+
+// 普通行高 40，多行内容可按需覆盖。仅已有选择行为的表格会显示选中背景。
+func dialogTable[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, columns []ui.TableColumn, cell func(T, int)) *ui.TableElement[T, K] {
+	table := ui.Table(items, key, columns, cell).RowHeight(40)
+	table.HeaderCell(func(header ui.Element, col int) {
+		header.Style(s.Background(colSidebar), s.FontWeight(s.Semibold))
+	})
+	// SelectionColor 会用原始行样式重建选中态，必须先配置，再追加分割线和悬停色。
+	table.Rows.SelectionColor(dialogRowSelected).RowStyle(dialogRowStyle)
+	return table
+}
+
 // dlgTableWrap 参考 .dialog-table-wrap：1px 边框、8 圆角、白底、可滚动。
 func dlgTableWrap(content func()) ui.Element {
 	return ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Radius(8),
@@ -239,5 +257,5 @@ func formFooter(actions func()) {
 		return
 	}
 	ui.Row().Style(s.Of(moduleActionsSt, s.Padding(12, 20), s.Background(colSidebar),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(actions)
+		dialogFooterDivider)).Children(actions)
 }

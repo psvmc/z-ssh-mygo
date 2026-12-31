@@ -190,7 +190,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		switch idx {
 		case 0:
 			find(false)
-		case 4:
+		case 3:
 			refreshMirrors()
 		default:
 			if updated.Peek() == "" && !load.Peek() {
@@ -198,7 +198,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			}
 		}
 	})
-	dialogFrameSwitchTool(panel, toolByID("docker").Title, tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像拉取", "镜像源"}, func() {
+	dialogFrameSwitchTool(panel, toolByID("docker").Title, tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像源", "镜像拉取"}, func() {
 		ui.DynamicOn(tab.Get, func(idx int) {
 			switch idx {
 			case 0:
@@ -215,7 +215,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 						{Title: "名称", Width: 0, MinWidth: 120},
 						{Title: "镜像", Width: 0, MinWidth: 112},
 						{Title: "状态", Width: 90, Align: s.Center},
-						{Title: "端口", Width: 72, Align: s.Center},
+						{Title: "端口", Width: 164, MinWidth: 112, Align: s.Center},
 						{Title: "内存", Width: 104}, {Title: "创建时间", MinWidth: 132},
 						{Title: "操作", Width: 224, Align: s.Center},
 					}
@@ -233,7 +233,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							}
 						}
 
-						ui.Table(shown, func(v dockerService) string { return v.Kind + "|" + v.ID }, cols, func(v dockerService, col int) {
+						dialogTable(shown, func(v dockerService) string { return v.Kind + "|" + v.ID }, cols, func(v dockerService, col int) {
 							switch col {
 							case 0:
 								ui.Text(strconv.Itoa(dockerIndex(shown, v))).Style(subtleSt)
@@ -249,13 +249,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 									dlgTag("已停止", colDangerText, colDangerSoft).Tooltip(v.Status)
 								}
 							case 4:
-								n := 0
-								for _, p := range strings.Split(v.Ports, ",") {
-									if strings.TrimSpace(p) != "" {
-										n++
-									}
-								}
-								ui.Textf("%d", n).Style(labelSt).Tooltip(v.Ports)
+								dockerPortCell(v.Ports)
 							case 5:
 								ui.Text(v.Memory).Style(subtleSt).Tooltip(v.Memory)
 							case 6:
@@ -314,7 +308,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							}
 						}
 
-						ui.Table(list, func(v dockerImage) string { return v.ID + v.Name + v.Tag }, cols, func(v dockerImage, col int) {
+						dialogTable(list, func(v dockerImage) string { return v.ID + v.Name + v.Tag }, cols, func(v dockerImage, col int) {
 							switch col {
 							case 0:
 								ui.Text(strconv.Itoa(dockerImageIndex(list, v))).Style(subtleSt)
@@ -363,9 +357,9 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 				})
 
 			case 3:
-				dockerPullPanel(app, t, sessionID, images, keyword, dataActions)
-			case 4:
 				mirrors()
+			case 4:
+				dockerPullPanel(app, t, sessionID, images, keyword, dataActions)
 			}
 		})
 	}, nil)

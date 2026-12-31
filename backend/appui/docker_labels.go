@@ -139,7 +139,7 @@ func (a *App) dockerLabelsView(p ui.Element, v dockerService, labels *ui.Signal[
 				ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Children(func() {
 					for _, k := range keys {
 						value := data[k]
-						ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Align(s.Center), s.Gap(12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Hover(s.Background(colTableHover)))).Children(func() {
+						ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Align(s.Center), s.Gap(12), dialogRowStyle)).Children(func() {
 							ui.Column().Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(6))).Children(func() {
 								ui.Text(k).Style(s.Of(subtleSt, s.Width(s.Fill))).Tooltip(k)
 								if value == "" {

@@ -95,7 +95,7 @@ func largestFiles(a *App, sid, path string) {
 	rows := ui.NewSignalFunc([]terminal.DirUsageEntry{}, nil)
 	boundedDialog(open, "最大文件", 860, 560, func() {
 		ui.Text(path).Style(subtleSt, s.Width(s.Fill), s.SingleLine(true)).Tooltip(path)
-		ui.Table(rows, func(v terminal.DirUsageEntry) string { return v.Path }, []ui.TableColumn{{Title: "文件路径", MinWidth: 220}, {Title: "占用", Width: 120}, {Title: "操作", Width: 80}}, func(v terminal.DirUsageEntry, col int) {
+		dialogTable(rows, func(v terminal.DirUsageEntry) string { return v.Path }, []ui.TableColumn{{Title: "文件路径", MinWidth: 220}, {Title: "占用", Width: 120}, {Title: "操作", Width: 80}}, func(v terminal.DirUsageEntry, col int) {
 			switch col {
 			case 0:
 				ui.Text(v.Path).Style(s.SingleLine(true)).Tooltip(v.Path)

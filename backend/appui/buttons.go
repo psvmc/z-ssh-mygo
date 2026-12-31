@@ -15,6 +15,9 @@ const (
 	btnInfo
 	btnWarning
 	btnDanger
+	btnViolet
+	btnCyan
+	btnRose
 )
 
 type buttonSize uint8
@@ -27,6 +30,15 @@ const (
 
 type buttonPalette struct{ text, fill, border, hover s.Color }
 
+func tintedButton(text, tint, night s.Color) buttonPalette {
+	return buttonPalette{
+		text:   s.LightDark(text, night),
+		fill:   s.LightDark(tint.Alpha(.10), night.Alpha(.10)),
+		border: s.LightDark(tint.Alpha(.30), night.Alpha(.32)),
+		hover:  s.LightDark(tint.Alpha(.18), night.Alpha(.20)),
+	}
+}
+
 var buttonColors = [...]buttonPalette{
 	btnDefault: {colText, colSurface, colBorder, colSidebarHover},
 	btnPrimary: {colAccentWhite, colAccent, colAccent, colAccentHover},
@@ -34,6 +46,9 @@ var buttonColors = [...]buttonPalette{
 	btnInfo:    {colInfoText, colInfoSoft, colInfoBorder, s.RGBA(59, 130, 246, .2)},
 	btnWarning: {s.LightDark(s.Hex("#a65308"), nightWarning), colWarningSoft, s.LightDark(s.RGBA(217, 119, 6, .32), nightWarning.Alpha(.32)), s.LightDark(s.RGBA(245, 158, 11, .2), nightWarning.Alpha(.2))},
 	btnDanger:  {colDangerText, colDangerSoft, s.LightDark(s.RGBA(239, 68, 68, .3), nightDanger.Alpha(.32)), s.RGBA(239, 68, 68, .18)},
+	btnViolet:  tintedButton(s.Hex("#6940ac"), s.Hex("#8b5cf6"), s.Hex("#c5aff0")),
+	btnCyan:    tintedButton(s.Hex("#09687b"), s.Hex("#0891b2"), s.Hex("#85cdda")),
+	btnRose:    tintedButton(s.Hex("#a13769"), s.Hex("#db4b90"), s.Hex("#e6a7c7")),
 }
 
 func buttonStyle(kind buttonKind, size buttonSize) s.Attr {

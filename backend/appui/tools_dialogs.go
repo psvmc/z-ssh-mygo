@@ -204,7 +204,7 @@ func portQueryDialog(app *App, t *TerminalTab, panel ui.Element) {
 					dlgEmpty("没有匹配的端口")
 					return
 				}
-				ui.Table(shown, func(v portItem) string {
+				dialogTable(shown, func(v portItem) string {
 					return v.Protocol + ":" + strconv.Itoa(v.Port) + ":" + v.LocalAddr
 				}, cols, func(v portItem, col int) {
 					switch col {
@@ -229,7 +229,7 @@ func portQueryDialog(app *App, t *TerminalTab, panel ui.Element) {
 					case 5:
 						ui.Text(v.State).Style(s.Of(s.FontSize(12), s.TextColor(portStateColor(v.State))))
 					}
-				}).RowHeight(40).Label("端口列表")
+				}).Label("端口列表")
 			})
 		})
 	}, nil)
@@ -301,7 +301,7 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 			cols := []ui.TableColumn{
 				{Title: "PID", Width: 80},
 				{Title: "用户", Width: 100},
-				{Title: "进程", Width: 0, MinWidth: 120},
+				{Title: "进程", Width: 156, MinWidth: 96},
 				{Title: "CPU", Width: 80},
 				{Title: "内存", Width: 90},
 				{Title: "状态", Width: 72},
@@ -318,7 +318,7 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					dlgEmpty("暂无进程数据")
 					return
 				}
-				ui.Table(shown, func(v procItem) int { return v.PID }, cols, func(v procItem, col int) {
+				dialogTable(shown, func(v procItem) int { return v.PID }, cols, func(v procItem, col int) {
 					switch col {
 					case 0:
 						ui.Text(strconv.Itoa(v.PID)).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
@@ -344,7 +344,7 @@ func processManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							})
 						})
 					}
-				}).RowHeight(40).Label("进程列表")
+				}).Label("进程列表")
 			})
 		})
 	}, nil)
@@ -526,7 +526,7 @@ func dirUsageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					return
 				}
 				total := totalKB.Get()
-				ui.Table(list, func(v dirUsageItem) string { return v.Path }, cols, func(v dirUsageItem, col int) {
+				dialogTable(list, func(v dirUsageItem) string { return v.Path }, cols, func(v dirUsageItem, col int) {
 					switch col {
 					case 0:
 						ui.Text(strconv.Itoa(rowNumber(list, v.Path))).Style(subtleSt)
@@ -1041,7 +1041,7 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					dlgEmpty("没有匹配的任务")
 					return
 				}
-				ui.Table(shown, func(v crontabItem) int { return v.LineNumber }, cols, func(v crontabItem, col int) {
+				dialogTable(shown, func(v crontabItem) int { return v.LineNumber }, cols, func(v crontabItem, col int) {
 					switch col {
 					case 0:
 						dlgTag(v.Schedule, colPurpleText, colPurpleSoft)
@@ -1070,13 +1070,13 @@ func crontabManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							})
 						})
 					}
-				}).RowHeight(40).Label("定时任务")
+				}).Label("定时任务")
 			})
 		})
 		dialogWithClose(addOpen, func(panel ui.Element) {
 			panel.Style(compactPanelStyle(520))
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
-				s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Align(s.Center))).Children(func() {
+				dialogHeaderDivider, s.Align(s.Center))).Children(func() {
 				ui.Text("添加任务").Style(titleSt)
 			})
 			ui.Column().Style(s.Of(dialogBodySt, s.Gap(14))).Children(func() {
@@ -1237,7 +1237,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 								{Title: "状态", Width: 90},
 								{Title: "操作", Width: 156},
 							}
-							ui.Table(list, func(v userInfo) string { return v.Name }, cols, func(v userInfo, col int) {
+							dialogTable(list, func(v userInfo) string { return v.Name }, cols, func(v userInfo, col int) {
 								switch col {
 								case 0:
 									ui.Row().Style(s.Gap(4)).Children(func() {
@@ -1283,7 +1283,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 										})
 									})
 								}
-							}).RowHeight(40).Label("用户列表")
+							}).Label("用户列表")
 						})
 					})
 				} else {
@@ -1310,7 +1310,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 								{Title: "成员", Width: 0, MinWidth: 260},
 								{Title: "操作", Width: 100},
 							}
-							ui.Table(list, func(v groupInfo) string { return v.Name }, cols, func(v groupInfo, col int) {
+							dialogTable(list, func(v groupInfo) string { return v.Name }, cols, func(v groupInfo, col int) {
 								switch col {
 								case 0:
 									ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
@@ -1326,7 +1326,7 @@ func userManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 										})
 									})
 								}
-							}).RowHeight(40).Label("用户组列表")
+							}).Label("用户组列表")
 						})
 					})
 				}
@@ -1513,7 +1513,7 @@ func nginxManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							dlgEmpty("暂无站点配置")
 							return
 						}
-						ui.Table(list, rowKey, []ui.TableColumn{
+						dialogTable(list, rowKey, []ui.TableColumn{
 							{Title: "类型", Width: 88}, {Title: "域名 / 监听", Width: 0, MinWidth: 200},
 							{Title: "本地路径 / 反代地址", Width: 0, MinWidth: 240}, {Title: "配置文件", Width: 0, MinWidth: 180},
 						}, func(m map[string]string, col int) {
@@ -1527,7 +1527,7 @@ func nginxManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							case 3:
 								ui.Text(m["config_file"]).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true)))
 							}
-						}).RowHeight(40).Label("站点列表")
+						}).Label("站点列表")
 					}
 				})
 			})

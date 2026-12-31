@@ -127,7 +127,7 @@ func showPullTest(a *App, edited string, effective []string, request pullRequest
 		ui.OnCleanup(func() { disposed = true })
 		panel.Style(s.Of(s.Width(1020), s.MaxWidth(s.Percent(96)), s.Height(588), s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Background(colSurface), s.Radius(12), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(colBorder), s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		size := panel.Size()
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(60), s.Shrink(0), s.Padding(0, 48, 0, 20), s.Align(s.Center), s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(60), s.Shrink(0), s.Padding(0, 48, 0, 20), s.Align(s.Center), s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Dynamic(func() {
 				if w := size.Get().Width; w > 0 && w < 490 {
 					segmentedTabs(mode, []string{"测试镜像拉取", "逐个测试镜像源"})

@@ -32,6 +32,17 @@ func TestMonitorPages(t *testing.T) {
 		for i, want := range []string{"34.5%", "768.0 MB", "142.5%"} {
 			tab.Set(i)
 			tt.Frame()
+			if i == 2 {
+				count := 0
+				for _, label := range tt.Texts() {
+					if label == "CPU 占用排行" {
+						count++
+					}
+				}
+				if count != 1 {
+					t.Errorf("expected only the CPU tab title: %v", tt.Texts())
+				}
+			}
 			if !tt.HasExactText(want) {
 				t.Errorf("missing %s, %v", want, tt.Texts())
 			}

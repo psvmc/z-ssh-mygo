@@ -426,7 +426,7 @@ func projectLogView(a *App, panel ui.Element, server, initialDir, initialFile st
 	}
 	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Shrink(0), s.Padding(0, 56, 0, 20), s.Gap(10),
-		s.Align(s.Center), s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+		s.Align(s.Center), s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 		logIconTile("data-analysis", 28, 16, drawerGreen, colAccentSoft)
 		ui.Text("项目日志").Style(titleSt)
 		if server != "" {
@@ -575,7 +575,7 @@ func logReportView(a *App, r *terminal.LogAnalysisResult, stamp string,
 				maxCount = v.Count
 			}
 		}
-		ui.Table(shown, func(v terminal.LogAnalysisItem) string { return v.Level + "\x00" + v.Message }, []ui.TableColumn{
+		dialogTable(shown, func(v terminal.LogAnalysisItem) string { return v.Level + "\x00" + v.Message }, []ui.TableColumn{
 			{Title: "级别", Width: 92, Sortable: true},
 			{Title: "消息内容", Width: 0},
 			{Title: "出现次数", Width: 150, Align: s.End, Sortable: true},

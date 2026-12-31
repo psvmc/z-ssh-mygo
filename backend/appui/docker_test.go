@@ -9,6 +9,26 @@ import (
 	"z-ssh-mygo/backend/internal/settings"
 )
 
+func TestDockerPortSummary(t *testing.T) {
+	for _, tc := range []struct {
+		raw, label string
+		published  bool
+		extra      int
+	}{
+		{"", "", false, 0},
+		{"3306/tcp", "3306/tcp", false, 0},
+		{"0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 443/tcp", "8080 → 80", true, 1},
+		{"53/tcp, 127.0.0.1:5353->53/udp", "5353 → 53/udp", true, 1},
+		{"*:9000->80/tcp, *:9000->80/udp", "9000 → 80", true, 1},
+		{"0.0.0.0:8000-8002->80-82/tcp, :::8000-8002->80-82/tcp", "8000-8002 → 80-82", true, 0},
+	} {
+		label, published, extra := dockerPortSummary(tc.raw)
+		if label != tc.label || published != tc.published || extra != tc.extra {
+			t.Errorf("%q: got %q, %v, +%d", tc.raw, label, published, extra)
+		}
+	}
+}
+
 func TestDockerTabs(t *testing.T) {
 	a := newTestApp(t)
 	tab := newTerminalTab("tab", 1, "测试", "", "/", nil)
@@ -47,9 +67,14 @@ func TestDockerTabs(t *testing.T) {
 	click("自动清理")
 	check("清理构建缓存")
 	click("取消")
+	mirrors, hasMirrors := show.Find("镜像源")
+	pull, hasPull := show.Find("镜像拉取")
+	if !hasMirrors || !hasPull || mirrors.X+mirrors.W > pull.X {
+		t.Fatalf("unexpected tab order: %v %v", mirrors, pull)
+	}
 	click("镜像拉取")
 	check("基础系统")
-	check("alpine:3.20")
+	check("alpine:3.22")
 	click("镜像源")
 	check("推荐镜像源")
 	click("测试拉取")
@@ -58,7 +83,7 @@ func TestDockerTabs(t *testing.T) {
 	check("填入推荐源")
 }
 func TestDockerMapping(t *testing.T) {
-	if len(dockerCatalog) != 30 || !dockerRunning(dockerService{Kind: "swarm", Status: "2/3"}) || dockerRunning(dockerService{Status: "Exited"}) {
+	if len(dockerCatalog) != 23 || !dockerRunning(dockerService{Kind: "swarm", Status: "2/3"}) || dockerRunning(dockerService{Status: "Exited"}) {
 		t.Fatal("Docker state")
 	}
 	for status, want := range map[string]string{

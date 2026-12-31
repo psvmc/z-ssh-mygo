@@ -65,9 +65,9 @@ func TestMirrorEditor(t *testing.T) {
 	v := ui.NewTester(func() {
 		a.post = ui.Current().Post
 		applyTheme(ui.Current(), "light")
-		tab := ui.NewSignal(4)
+		tab := ui.NewSignal(3)
 		dialogWithClose(open, func(panel ui.Element) {
-			dialogFrameSwitchTool(panel, "Docker 管理", tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像拉取", "镜像源"}, func() {
+			dialogFrameSwitchTool(panel, "Docker 管理", tab, []string{"Compose 管理", "服务管理", "镜像管理", "镜像源", "镜像拉取"}, func() {
 				mirrorSettings(a, "test", ui.NewSignalFunc(m, nil), edit, ui.NewSignal(false), ui.NewSignal(true), ui.NewSignal(""), func() {}, func(bool) {})
 			}, nil)
 		})

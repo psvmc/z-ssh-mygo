@@ -292,12 +292,12 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 		})
 		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Shrink(0))).Children(func() {
 			termButton("常用工具", termToolbox, btnSuccess, func() { t.ToolOpen.Set(true) })
-			termButton("常用指令", termCommand, btnDefault, func() { a.openQuickCommandDialog(t) })
-			termButton("服务统计", termChart, btnDefault, func() { a.openServiceStatsDialog(t) })
+			termButton("常用指令", termCommand, btnViolet, func() { a.openQuickCommandDialog(t) })
+			termButton("服务统计", termChart, btnCyan, func() { a.openServiceStatsDialog(t) })
 			ui.Show(func() bool { return t.AuthMethod.Get() == "password" }, func() {
-				termButton("上传公钥", termKey, btnDefault, func() {
+				termButton("上传公钥", termKey, btnWarning, func() {
 					sid := t.SessionID
-					confirmDialog(ui.NewSignal(true), "上传公钥", "将本机公钥写入「"+t.ServerName+"」的 authorized_keys？", "上传", func() {
+					confirmDialog(ui.NewSignal(true), "上传公钥", "将本机公钥写入「"+t.ServerName+"」的 authorized_keys？\n\n若本机没有密钥，将在 ~/.ssh 下生成 Ed25519 密钥对。新私钥不设口令，仅保存在本机。", "上传", func() {
 						go func() {
 							var resp struct{ Message string }
 							if err := a.Client.Post(withQuery("/api/ssh/install-pubkey", map[string]string{"session_id": sid}), nil, &resp); err != nil {
@@ -316,7 +316,7 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 						count++
 					}
 				}
-				termAction("任务", termTasks, btnDefault, count, func() { t.TaskOpen.Set(true) })
+				termAction("任务", termTasks, btnRose, count, func() { t.TaskOpen.Set(true) })
 			})
 			ui.Dynamic(func() {
 				label, glyph := "显示文件", termShowFiles
@@ -705,7 +705,7 @@ func filePanelView(a *App, t *TerminalTab) {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(colSidebar),
 			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				fileFooterBtn("进入", iconFolderOpenSVG, btnSuccess, t.enterListedDir).Tooltip("在左侧终端进入当前目录")
+				fileFooterBtn("终端进入", termCommand, btnSuccess, t.enterListedDir).Tooltip("在左侧终端进入当前目录")
 				fileFooterBtn("批量删除", iconDeleteSVG, btnDanger, func() { t.openFileDialog(a, "batch-delete") })
 				fileFooterBtn("批量下载", iconDownloadSVG, btnDefault, func() { t.dialogOpen.Set("file-batch-download") })
 			})
@@ -894,8 +894,8 @@ func termAction(label string, glyph *ui.SVG, kind buttonKind, count int, click f
 		drawerGlyph(glyph, 16, fg)
 		ui.Text(label).Style(s.FontSize(12), s.TextColor(fg), s.SingleLine(true))
 		if count > 0 {
-			ui.Box().Style(s.Height(16), s.MinWidth(16), s.Padding(0, 4), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(colAccentSoft)).Children(func() {
-				ui.Text(strconv.Itoa(count)).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(drawerGreen))
+			ui.Box().Style(s.Height(16), s.MinWidth(16), s.Padding(0, 4), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(buttonColors[kind].fill)).Children(func() {
+				ui.Text(strconv.Itoa(count)).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(fg))
 			})
 		}
 	})

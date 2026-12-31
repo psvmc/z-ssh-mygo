@@ -265,7 +265,7 @@ func partitionTable(nodes []partitionNode, lvm bool, choose func(partitionNode, 
 		for i := range rows {
 			indices[i] = i
 		}
-		ui.Table(indices, func(i int) int { return i }, cols, func(i, col int) {
+		dialogTable(indices, func(i int) int { return i }, cols, func(i, col int) {
 			row := rows[i]
 			n := row.node
 			switch col {

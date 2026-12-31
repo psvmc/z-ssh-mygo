@@ -183,7 +183,7 @@ func logRows(all []LogItem, status, keyword string, reset func(), show func(LogI
 			{Title: "消息", MinWidth: 120},
 			{Title: "操作", Width: 90, Align: s.Center},
 		}
-		ui.Table(rows, func(v LogItem) int64 { return v.ID }, cols, func(v LogItem, col int) {
+		dialogTable(rows, func(v LogItem) int64 { return v.ID }, cols, func(v LogItem, col int) {
 			switch col {
 			case 0:
 				toolCell(logTime(v.ConnectedAt))

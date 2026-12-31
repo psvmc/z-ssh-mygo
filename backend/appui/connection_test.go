@@ -150,6 +150,23 @@ func TestLocalSSHReconnect(t *testing.T) {
 	}
 	waitReady()
 	checkMixedUpload(t, a, tab, show)
+	t.Run("install local public key", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("HOME", home)
+		if actual, err := os.UserHomeDir(); err != nil || actual != home {
+			t.Fatal("expected isolated SSH home")
+		}
+		for i := 0; i < 2; i++ {
+			var reply struct{ Generated, Already bool }
+			if err := a.Client.Post(withQuery("/api/ssh/install-pubkey", map[string]string{"session_id": tab.SessionID}), nil, &reply); err != nil {
+				t.Fatal(err)
+			}
+			if reply.Generated != (i == 0) || reply.Already != (i == 1) {
+				t.Fatalf("upload %d: %+v", i, reply)
+			}
+		}
+	})
 	dockerOpen.Set(true)
 	show.Frame()
 	if err := show.Click("服务管理"); err != nil {
@@ -162,7 +179,7 @@ func TestLocalSSHReconnect(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	for _, label := range []string{"demo-api", "demo-db", "重启", "停止", "启动", "删除", "内存"} {
+	for _, label := range []string{"demo-api", "demo-db", "80 → 80", "重启", "停止", "启动", "删除", "内存"} {
 		if !show.HasExactText(label) {
 			t.Fatal(label, show.Texts())
 		}

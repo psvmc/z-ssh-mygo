@@ -56,7 +56,7 @@ func TestSymlinkSelectionPreview(t *testing.T) {
 	a := newTestApp(t)
 	tab := newTerminalTab("t", 1, "demo", "test", "/srv", nil)
 	for _, width := range []float32{1080, 760} {
-		b := newRemoteBrowser(a, ui.NewSignal("test"), "浏览远程文件", false, false)
+		b := newRemoteBrowser(a, ui.NewSignal("test"), "选择指向目标", false, false)
 		b.input.Set("/srv/releases")
 		target := "/srv/releases/production/deployments/2026-12-10/release-app-server"
 		b.files.Set([]FileItem{{Name: "release", Path: "/srv/releases/release", Resolve: target, IsDir: true}})
@@ -67,6 +67,11 @@ func TestSymlinkSelectionPreview(t *testing.T) {
 		}, width, width/2+100)
 		defer tt.Close()
 		tt.Frame()
+		settings, hasSettings := tt.Find("软连接设置")
+		browser, hasBrowser := tt.Find("选择指向目标")
+		if !hasSettings || !hasBrowser || settings.X+settings.W >= browser.X {
+			t.Fatalf("unexpected symlink layout at width %v: %v %v", width, settings, browser)
+		}
 		if err := tt.Click("选择"); err != nil {
 			t.Fatal(err, tt.Texts())
 		}
@@ -74,7 +79,7 @@ func TestSymlinkSelectionPreview(t *testing.T) {
 		if r, ok := tt.Find(target); !ok || r.Y+r.H > width/2+20 {
 			t.Fatalf("target outside preview at width %v: %v", width, r)
 		}
-		if !tt.HasExactText("已选") || !tt.HasExactText(target) {
+		if tt.HasExactText("已选") || tt.HasExactText("选择") || !tt.HasExactText(target) {
 			t.Fatal(tt.Texts())
 		}
 		if err := tt.Click("输入软连接名称"); err != nil {

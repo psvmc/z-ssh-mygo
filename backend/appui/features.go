@@ -102,7 +102,7 @@ func registerStatusDialog(a *App) {
 						dlgEmpty("暂无服务器")
 						return
 					}
-					ui.Table(shown, func(v StatusItem) int64 { return v.ID }, cols, func(v StatusItem, col int) {
+					dialogTable(shown, func(v StatusItem) int64 { return v.ID }, cols, func(v StatusItem, col int) {
 						switch col {
 						case 0:
 							ui.Text(strconv.Itoa(a.statusIndex(v.ID))).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
@@ -444,7 +444,7 @@ func serviceStatsPanel(a *App, standalone bool, items *ui.Signal[[]statItem]) {
 					{Title: "备注", MinWidth: 100},
 					{Title: "操作", Width: 120, Align: s.Center},
 				}
-				ui.Table(list, func(v statItem) int64 { return v.ID }, cols, func(v statItem, col int) {
+				dialogTable(list, func(v statItem) int64 { return v.ID }, cols, func(v statItem, col int) {
 					switch col {
 					case 0:
 						ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.TextColor(colText)))
@@ -475,7 +475,7 @@ func serviceStatsPanel(a *App, standalone bool, items *ui.Signal[[]statItem]) {
 							})
 						})
 					}
-				}).RowHeight(40).Label("服务统计列表")
+				}).Label("服务统计列表")
 			})
 		})
 	})
@@ -483,7 +483,7 @@ func serviceStatsPanel(a *App, standalone bool, items *ui.Signal[[]statItem]) {
 	dialogWithClose(formOpen, func(panel ui.Element) {
 		panel.Style(compactPanelStyle(540))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20), s.Background(colSidebar),
-			s.Justify(s.SpaceBetween), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Justify(s.SpaceBetween), s.Align(s.Center), dialogHeaderDivider)).Children(func() {
 			ui.Text(func() string {
 				if editing.Get() > 0 {
 					return "编辑"

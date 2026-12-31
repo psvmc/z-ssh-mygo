@@ -532,7 +532,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 					{Title: "状态", Width: 120, Sortable: true},
 					{Title: "操作", Width: 210, Align: s.Center},
 				}
-				ui.Table(shown, func(v serviceItem) string { return v.Name + "|" + v.Address }, cols, func(v serviceItem, col int) {
+				dialogTable(shown, func(v serviceItem) string { return v.Name + "|" + v.Address }, cols, func(v serviceItem, col int) {
 					switch col {
 					case 0:
 						ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.MinWidth(0))).Children(func() {
@@ -588,7 +588,7 @@ func serviceManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 		}
 		panel.Style(compactPanelStyle(680))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Text("服务详情").Style(titleSt)
 		})
 		ui.Column().Style(dialogBodySt, s.Gap(14)).Children(func() {

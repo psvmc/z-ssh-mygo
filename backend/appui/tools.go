@@ -310,7 +310,7 @@ func toolDialogBody(app *App, t *TerminalTab, spec *toolSpec) {
 	ui.Text(status).Style(s.Of(s.FontSize(12), s.TextColor(colDangerText)))
 
 	cols := []ui.TableColumn{{Title: "结果", Width: 0, MinWidth: 120}}
-	ui.Table(tableData, func(m map[string]string) string {
+	dialogTable(tableData, func(m map[string]string) string {
 		if v, ok := m["__key"]; ok {
 			return v
 		}

@@ -60,11 +60,13 @@ func (m *Manager) GetSystemStats(sessionID string) (*SystemStats, error) {
 
 	stats := &SystemStats{}
 
-	stats.CPU = getCPUStats(sess)
+	stats.CPU, stats.TopCPUProcesses, err = sampleCPU(sess)
+	if err != nil {
+		return nil, err
+	}
 	stats.Memory = getMemoryStats(sess)
 	stats.Disks = getDiskStats(sess)
 	stats.TopMemoryProcesses = getTopMemoryProcesses(sess, topProcessLimit)
-	stats.TopCPUProcesses = getTopCPUProcesses(sess, topProcessLimit)
 
 	return stats, nil
 }
@@ -201,15 +203,6 @@ func classifyIPAddress(iface, family, address string) string {
 	return "公网"
 }
 
-func getCPUStats(sess *Session) CPUStats {
-	out := runCommandOutput(sess, `top -bn1 | grep "Cpu(s)" | awk '{print $2+$4}'`)
-	if out == "" {
-		out = runCommandOutput(sess, `grep 'cpu ' /proc/stat | awk '{usage=($2+$4)*100/($2+$4+$5)} END {printf "%.1f", usage}'`)
-	}
-	usage, _ := strconv.ParseFloat(out, 64)
-	return CPUStats{UsagePercent: usage}
-}
-
 func getMemoryStats(sess *Session) MemoryStats {
 	out := runCommandOutput(sess, `free -m | grep Mem`)
 	fields := strings.Fields(out)
@@ -266,12 +259,6 @@ func getDiskStats(sess *Session) []DiskStats {
 func getTopMemoryProcesses(sess *Session, limit int) []ProcessStats {
 	out := runCommandOutput(sess, `ps -eo pid,rss,pmem,comm,args --sort=-rss --no-headers 2>/dev/null | head -`+strconv.Itoa(limit))
 	processes, pids := parseMemoryProcesses(out)
-	return attachProcessExePaths(sess, processes, pids)
-}
-
-func getTopCPUProcesses(sess *Session, limit int) []ProcessStats {
-	out := runCommandOutput(sess, `ps -eo pid,pcpu,comm,args --sort=-%cpu --no-headers 2>/dev/null | head -`+strconv.Itoa(limit))
-	processes, pids := parseCPUProcesses(out)
 	return attachProcessExePaths(sess, processes, pids)
 }
 
@@ -357,43 +344,6 @@ func parseMemoryProcesses(out string) ([]ProcessStats, []int64) {
 			Command:       command,
 			MemoryMB:      rss / 1024,
 			MemoryPercent: pmem,
-		})
-		pids = append(pids, pid)
-	}
-	if processes == nil {
-		return []ProcessStats{}, nil
-	}
-	return processes, pids
-}
-
-func parseCPUProcesses(out string) ([]ProcessStats, []int64) {
-	if out == "" {
-		return []ProcessStats{}, nil
-	}
-	var processes []ProcessStats
-	var pids []int64
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		pid, err := strconv.ParseInt(fields[0], 10, 64)
-		if err != nil {
-			continue
-		}
-		pcpu, err := strconv.ParseFloat(fields[1], 64)
-		if err != nil {
-			continue
-		}
-		name, command := splitProcessNameCommand(fields[2:])
-		processes = append(processes, ProcessStats{
-			Name:       name,
-			Command:    command,
-			CPUPercent: pcpu,
 		})
 		pids = append(pids, pid)
 	}

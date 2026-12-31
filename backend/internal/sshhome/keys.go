@@ -1,6 +1,7 @@
 package sshhome
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 )
+
+var errNoPrivateKeys = errors.New("未找到可用私钥")
+var errNoPublicKeys = errors.New("未找到公钥文件（*.pub）")
 
 var preferredKeyNames = []string{"id_ed25519", "id_rsa", "id_ecdsa"}
 
@@ -61,7 +65,7 @@ func ListPrivateKeys() ([]LocalKey, error) {
 	}
 
 	if len(byName) == 0 {
-		return nil, fmt.Errorf("%s 中未找到可用私钥", sshDir)
+		return nil, fmt.Errorf("%s 中%w", sshDir, errNoPrivateKeys)
 	}
 
 	var keys []LocalKey
@@ -119,7 +123,7 @@ func ListPublicKeys() ([]LocalKey, error) {
 	}
 
 	if len(byName) == 0 {
-		return nil, fmt.Errorf("%s 中未找到公钥文件（*.pub）", sshDir)
+		return nil, fmt.Errorf("%s 中%w", sshDir, errNoPublicKeys)
 	}
 
 	var keys []LocalKey

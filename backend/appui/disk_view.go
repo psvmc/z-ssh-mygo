@@ -213,16 +213,18 @@ func diskViewContent(items *ui.Signal[[]partitionNode], loading *ui.Signal[bool]
 // 表头和设备行共用列宽。名称和路径分列，避免层级缩进挤占路径空间。
 func diskLine(r *diskRow, toggle func(diskRow), show func(partitionNode)) {
 	bg, height := colSurface, float32(42)
+	rowStyle := dialogRowStyle
 	var n partitionNode
 	if r == nil {
 		bg, height = colSidebar, 34
+		rowStyle = dialogHeaderDivider
 	} else {
 		n = r.node
 		if n.Kind == "disk" {
 			bg, height = colMuted, 46
 		}
 	}
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(height), s.Shrink(0), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Background(bg), s.Hover(s.Background(colSidebar)))).Children(func() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(height), s.Shrink(0), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Background(bg), rowStyle)).Children(func() {
 		cell := func(title string, width, grow float32, body func()) {
 			ui.Row().Style(s.Of(s.Width(width), s.Grow(grow), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Gap(5), s.Overflow(s.Clip))).Children(func() {
 				if r == nil {

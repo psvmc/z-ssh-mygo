@@ -92,7 +92,7 @@ func ipAddressView(items *ui.Signal[[]ipItem], loading *ui.Signal[bool], loadErr
 			return (f == "" || f == v.protocol()) && strings.Contains(strings.ToLower(v.Interface+" "+v.Address+" "+v.addressType()+" "+v.protocol()), q)
 		}, func(rows []ipItem) {
 			cols := []ui.TableColumn{{Title: "网卡", Width: 150}, {Title: "IP 地址", MinWidth: 220}, {Title: "协议", Width: 92, Align: s.Center}, {Title: "地址类型", Width: 106, Align: s.Center}, {Title: "操作", Width: 108, Align: s.Center}}
-			ui.Table(rows, func(v ipItem) string { return v.Interface + "|" + v.Address }, cols, func(v ipItem, col int) {
+			dialogTable(rows, func(v ipItem) string { return v.Interface + "|" + v.Address }, cols, func(v ipItem, col int) {
 				switch col {
 				case 0:
 					toolCell(v.Interface)
@@ -152,7 +152,7 @@ func shellJobsView(items *ui.Signal[[]shellJob], loading *ui.Signal[bool], loadE
 		return (f == "" || f == v.kindLabel()) && strings.Contains(strings.ToLower(fmt.Sprintf("%s %d %d %s %s", v.kindLabel(), v.JobNum, v.PID, v.Command, v.State+" "+v.stateLabel())), q)
 	}, func(rows []shellJob) {
 		cols := []ui.TableColumn{{Title: "作业号", Width: 74, Align: s.Center}, {Title: "PID", Width: 84}, {Title: "类型", Width: 74, Align: s.Center}, {Title: "状态", Width: 108}, {Title: "命令", MinWidth: 160}, {Title: "操作", Width: 204, Align: s.Center}}
-		ui.Table(rows, func(v shellJob) string { return fmt.Sprintf("%s|%d|%d", v.Kind, v.JobNum, v.PID) }, cols, func(v shellJob, col int) {
+		dialogTable(rows, func(v shellJob) string { return fmt.Sprintf("%s|%d|%d", v.Kind, v.JobNum, v.PID) }, cols, func(v shellJob, col int) {
 			switch col {
 			case 0, 1:
 				n := v.JobNum
@@ -200,7 +200,7 @@ func shellJobsView(items *ui.Signal[[]shellJob], loading *ui.Signal[bool], loadE
 					}
 				})
 			}
-		}).RowHeight(40).Label("后台任务")
+		}).Label("后台任务")
 	})
 }
 
@@ -219,7 +219,7 @@ func commandHistoryView(items *ui.Signal[[]commandHistoryItem], loading *ui.Sign
 				}
 			}
 			cols = append(cols, ui.TableColumn{Title: "操作", Width: 178, Align: s.Center})
-			ui.Table(ids, func(i int) int { return i }, cols, func(i, col int) {
+			dialogTable(ids, func(i int) int { return i }, cols, func(i, col int) {
 				v := rows[i]
 				switch col {
 				case 0:
@@ -238,6 +238,6 @@ func commandHistoryView(items *ui.Signal[[]commandHistoryItem], loading *ui.Sign
 					}
 					toolCell(stamp)
 				}
-			}).RowHeight(40).OnActivate(func(i int) { run(rows[i].Command) }).Label("历史命令")
+			}).OnActivate(func(i int) { run(rows[i].Command) }).Label("历史命令")
 		})
 }

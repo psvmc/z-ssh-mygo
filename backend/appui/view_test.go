@@ -138,7 +138,7 @@ func TestFilePanelEnterListedDir(t *testing.T) {
 	tab.listedDir = dir
 	tab.FileWidth.Set(280)
 	tt := ui.NewTester(func() { filePanelView(app, tab) }, 280, 600)
-	enter, ok := tt.Find("进入")
+	enter, ok := tt.Find("终端进入")
 	if !ok || tt.HasExactText("清空") {
 		t.Fatal("unexpected footer buttons")
 	}
@@ -150,7 +150,7 @@ func TestFilePanelEnterListedDir(t *testing.T) {
 		}
 		right = r.X + r.W
 	}
-	if err := tt.Click("进入"); err != nil {
+	if err := tt.Click("终端进入"); err != nil {
 		t.Fatal(err)
 	}
 	if sid != "session" || sent != "cd '/项目 a/b'\"'\"'c'\r" || tab.Path.Peek() != dir {
@@ -158,12 +158,12 @@ func TestFilePanelEnterListedDir(t *testing.T) {
 	}
 	sent = ""
 	tab.Path.Set("/other")
-	if err := tt.Click("进入"); err != nil {
+	if err := tt.Click("终端进入"); err != nil {
 		t.Fatal(err)
 	}
 	tab.listedDir = "/bad\npath"
 	tab.Path.Set(tab.listedDir)
-	if err := tt.Click("进入"); err != nil {
+	if err := tt.Click("终端进入"); err != nil {
 		t.Fatal(err)
 	}
 	if sent != "" {

@@ -234,7 +234,7 @@ func TestSymlinkDialogLayout(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	for _, want := range []string{"添加软连接", "浏览远程文件", "创建软连接", "创建位置", "软连接名称", "指向路径", "创建结果", "取消", "创建"} {
+	for _, want := range []string{"添加软连接", "软连接设置", "选择指向目标", "创建位置", "软连接名称", "指向路径", "创建结果", "请在右侧选择文件或文件夹", "取消", "创建"} {
 		if !show.HasExactText(want) {
 			t.Fatalf("missing %q: %v", want, show.Texts())
 		}

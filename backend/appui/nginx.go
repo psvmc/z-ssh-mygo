@@ -103,7 +103,7 @@ func nginxConfigs(app *App, sid, root string, certs []map[string]any, load func(
 			run("rename", selected, n)
 		})
 	})
-	ui.Table(rows, func(r item) string { return r.cert + "\x00" + r.file }, []ui.TableColumn{{Title: "证书名", Width: 150}, {Title: "域名", MinWidth: 100}, {Title: "到期时间", Width: 156}, {Title: "配置文件", MinWidth: 150}, {Title: "操作", Width: 220}}, func(r item, col int) {
+	dialogTable(rows, func(r item) string { return r.cert + "\x00" + r.file }, []ui.TableColumn{{Title: "证书名", Width: 150}, {Title: "域名", MinWidth: 100}, {Title: "到期时间", Width: 156}, {Title: "配置文件", MinWidth: 150}, {Title: "操作", Width: 220}}, func(r item, col int) {
 		if col < 4 {
 			ui.Text([]string{r.cert, r.domain, r.expires, strings.TrimPrefix(r.file, strings.TrimRight(root, "/")+"/")}[col]).Style(s.Of(s.TextColor(colText), s.FontSize(12), s.SingleLine(true)))
 			return

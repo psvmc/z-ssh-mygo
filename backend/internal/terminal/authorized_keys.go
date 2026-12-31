@@ -30,15 +30,19 @@ func (m *Manager) InstallAuthorizedPublicKey(sessionID string) (*InstallPublicKe
 		return nil, fmt.Errorf("当前服务器已配置密钥登录，无需上传公钥")
 	}
 
-	pub, err := sshhome.DefaultPublicKey()
+	pub, generated, err := sshhome.EnsurePublicKey()
 	if err != nil {
 		return nil, err
 	}
-	pubLine := strings.TrimSpace(pub.Content)
-	if pubLine == "" {
-		return nil, fmt.Errorf("公钥内容为空")
+	result, err := appendAuthorizedPublicKeyLine(sess, pub.Content, pub.Name)
+	if err != nil {
+		if generated {
+			return nil, fmt.Errorf("本机 Ed25519 密钥已生成，公钥上传失败: %w", err)
+		}
+		return nil, err
 	}
-	return appendAuthorizedPublicKeyLine(sess, pubLine, pub.Name)
+	result.Generated = generated
+	return result, nil
 }
 
 // InstallCrossServerTrust 将源服务器公钥写入目标服务器 authorized_keys，便于 scp 免密

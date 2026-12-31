@@ -546,11 +546,15 @@ func handleSSHInstallPubkey(w http.ResponseWriter, r *http.Request, sshMgr *term
 	if result.Already {
 		msg = fmt.Sprintf("公钥 %s 已存在于 %s", result.PubKeyFile, result.RemotePath)
 	}
+	if result.Generated {
+		msg = "已在本机生成 Ed25519 密钥对，" + msg
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":      true,
 		"message":      msg,
 		"pub_key_file": result.PubKeyFile,
+		"generated":    result.Generated,
 		"remote_path":  result.RemotePath,
 		"already":      result.Already,
 	})

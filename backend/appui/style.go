@@ -130,11 +130,15 @@ var (
 	bodySt   = s.Of(s.FontSize(13), s.TextColor(colText))
 	inputSt  = s.Of(s.Width(s.Fill), s.MinWidth(0))
 
+	colDialogDivider    = s.LightDark(s.RGBA(15, 23, 42, .06), s.RGBA(204, 219, 231, .085))
+	dialogHeaderDivider = s.Of(s.BorderWidth(0, 0, .5, 0), s.BorderColor(colDialogDivider))
+	dialogFooterDivider = s.Of(s.BorderWidth(.5, 0, 0, 0), s.BorderColor(colDialogDivider))
+
 	dialogSt = s.Of(s.Width(720), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip),
 		s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder))
 	dialogHeaderSt = s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 52, 16, 20), s.Gap(8),
 		s.Align(s.Center), s.Justify(s.SpaceBetween), s.Background(colSidebar),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))
+		dialogHeaderDivider)
 	dialogBodySt = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(20), s.Gap(12),
 		s.Overflow(s.Scroll))
 	moduleActionsSt = s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Justify(s.End), s.Shrink(0))

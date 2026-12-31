@@ -168,7 +168,7 @@ func preferencesDialog(a *App, m *prefsModel) {
 			s.Radius(12), s.Overflow(s.Clip), s.Background(colBG), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Gap(10), s.Shrink(0), s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Gap(10), s.Shrink(0), s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
 				s.Background(colAccentSoft))).Children(func() { icon("setting", 16, colAccentHover) })
 			ui.Column().Style(s.Of(s.Gap(1), s.MinWidth(0))).Children(func() {
@@ -336,7 +336,7 @@ func syncSettingsDialog(a *App, m *syncModel) {
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Text("同步设置").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(16), s.Overflow(s.Scroll))).Children(func() {
@@ -394,7 +394,7 @@ func aboutDialog(a *App) {
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Text("应用简介").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(6), s.Overflow(s.Scroll))).Children(func() {
@@ -460,7 +460,7 @@ func updateConfirmDialog(a *App) {
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Text("发现新版本").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Overflow(s.Scroll))).Children(func() {
@@ -663,7 +663,7 @@ func updateProgressDialog(a *App) {
 			s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 20, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Text("正在更新").Style(titleSt)
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20, 20, 32, 20), s.Gap(0))).Children(func() {

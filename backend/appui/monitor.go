@@ -34,6 +34,7 @@ func serverMonitorDialog(app *App, t *TerminalTab, panel ui.Element) {
 			timer.Stop()
 		}
 		running = true
+		started := time.Now()
 		stamp.Set("刷新中…")
 		go func() {
 			var resp struct{ Data *terminal.SystemStats }
@@ -50,7 +51,11 @@ func serverMonitorDialog(app *App, t *TerminalTab, panel ui.Element) {
 				} else {
 					stamp.Set(err.Error())
 				}
-				timer = time.AfterFunc(5*time.Second, func() { app.schedule(load) })
+				delay := 5*time.Second - time.Since(started)
+				if delay <= 0 {
+					delay = 5 * time.Second
+				}
+				timer = time.AfterFunc(delay, func() { app.schedule(load) })
 			})
 		}()
 	}
@@ -153,7 +158,7 @@ func monitorOverview(d *terminal.SystemStats) {
 		return
 	}
 	dlgTableWrap(func() {
-		ui.Table(d.Disks, func(v terminal.DiskStats) string { return v.MountedOn + "\x00" + v.Filesystem }, []ui.TableColumn{
+		dialogTable(d.Disks, func(v terminal.DiskStats) string { return v.MountedOn + "\x00" + v.Filesystem }, []ui.TableColumn{
 			{Title: "挂载点", MinWidth: 100}, {Title: "文件系统", MinWidth: 120},
 			{Title: "已用 / 总容量", Width: 176, Align: s.End}, {Title: "可用", Width: 104, Align: s.End}, {Title: "使用率", Width: 180},
 		}, func(v terminal.DiskStats, col int) {
@@ -173,7 +178,7 @@ func monitorOverview(d *terminal.SystemStats) {
 					ui.Text(fmt.Sprintf("%.1f%%", v.UsagePercent)).Style(s.Of(s.Width(54), s.FontSize(12), s.TextAlign(s.End), s.TextColor(usageColor(v.UsagePercent, colText))))
 				})
 			}
-		}).RowHeight(40).Label("磁盘使用情况")
+		}).Label("磁盘使用情况")
 	})
 }
 
@@ -185,8 +190,8 @@ func monitorRanking(processes []terminal.ProcessStats, memory bool) {
 	title, metric := "CPU 占用排行", "CPU 占用"
 	if memory {
 		title, metric = "内存占用排行", "内存占用"
+		monitorHeading(title, len(processes))
 	}
-	monitorHeading(title, len(processes))
 	if len(processes) == 0 {
 		dlgEmpty("暂无进程数据")
 		return
@@ -200,7 +205,7 @@ func monitorRanking(processes []terminal.ProcessStats, memory bool) {
 		rows[i] = ranked{i + 1, p}
 	}
 	dlgTableWrap(func() {
-		ui.Table(rows, func(p ranked) string { return strconv.Itoa(p.rank) }, []ui.TableColumn{
+		dialogTable(rows, func(p ranked) string { return strconv.Itoa(p.rank) }, []ui.TableColumn{
 			{Title: "排名", Width: 64, Align: s.Center}, {Title: "进程", Width: 164}, {Title: "启动命令", MinWidth: 160}, {Title: metric, Width: 156, Align: s.End}, {Title: "操作", Width: 112, Align: s.Center},
 		}, func(p ranked, col int) {
 			switch col {
@@ -229,6 +234,6 @@ func monitorRanking(processes []terminal.ProcessStats, memory bool) {
 					listButton("复制命令", btnInfo, func() { ui.Current().WriteClipboard(p.Command); toast("已复制") })
 				}
 			}
-		}).RowHeight(40).Label(title + "列表")
+		}).Label(title + "列表")
 	})
 }

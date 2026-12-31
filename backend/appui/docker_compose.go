@@ -72,58 +72,46 @@ func dockerTerminal(t *TerminalTab, sid, cmd string) {
 	t.dialogOpen.Set("")
 }
 
-// dockerFolder 复刻参考项目「选择 Compose 根路径」弹窗：内嵌 MigrateBrowserPanel
-// 的 pick-dir 模式，底部左侧显示当前目录、右侧「取消 / 选择此文件夹」。
 func dockerFolder(a *App, sid, start string, choose func(string)) {
-	open := ui.NewSignal(true)
 	session := ui.NewSignal(sid)
-	b := newRemoteBrowser(a, session, "浏览远程文件夹", true, false)
+	b := newRemoteBrowser(a, session, "单击选择文件夹，双击进入", true, false)
 	b.noSession = "请先连接服务器"
 
-	// 根路径不可访问时回退到用户主目录（参考 openFolderPicker）
-	first := start
-	if first == "" {
-		first = "/"
+	start = strings.TrimSpace(start)
+	if !path.IsAbs(start) {
+		start = ""
 	}
-	go func() {
-		var probe struct {
-			Path     string `json:"path"`
-			HomePath string `json:"home_path"`
-		}
-		if err := a.Client.Get(withQuery("/api/ssh/files", map[string]string{"session_id": sid, "path": first}), &probe); err != nil {
-			var home struct {
-				Path     string `json:"path"`
-				HomePath string `json:"home_path"`
-			}
-			if e := a.Client.Get(withQuery("/api/ssh/files", map[string]string{"session_id": sid}), &home); e == nil {
-				if home.HomePath != "" {
-					first = home.HomePath
-				} else if home.Path != "" {
-					first = home.Path
-				} else {
-					first = "/"
-				}
-			} else {
-				first = "/"
-			}
-		}
-		a.schedule(func() { b.load(first) })
-	}()
+	b.loadDir(start, true)
+	composeFolderDialog(b, choose)
+}
 
+func composeFolderDialog(b *remoteBrowser, choose func(string)) {
+	open := ui.NewSignal(true)
+	b.selectedDir = ui.NewSignal("")
+	target := func() string {
+		if dir := b.selectedDir.Get(); dir != "" {
+			return dir
+		}
+		return b.path.Get()
+	}
 	dialogFrameContract(dialogFrameOpts{
 		open: open, title: "选择文件夹", width: pxW(620), height: 86, limitHeight: 520, bodyPad: 12,
-		body: func() { b.view() },
+		stretchBody: true,
+		body:        func() { b.view() },
 		actions: func() {
 			ui.Text(func() string {
+				if dir := b.selectedDir.Get(); dir != "" {
+					return "已选择：" + dir
+				}
 				if v := b.path.Get(); v != "" {
 					return "当前目录：" + v
 				}
-				return "当前目录：/"
+				return "当前目录：—"
 			}).Style(s.Of(monoSt, s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true),
-				s.TextColor(colTextMuted))).Tooltip(func() string { return b.path.Get() })
+				s.TextColor(colTextMuted))).Tooltip(target)
 			dlgDefaultButton("取消", func() { open.Set(false) })
 			dlgPrimaryButton("选择此文件夹", func() {
-				choose(normRemoteDir(b.path.Peek()))
+				choose(normRemoteDir(target()))
 				open.Set(false)
 			}).Disabled(func() bool { return b.path.Get() == "" || b.loading.Get() })
 		},
@@ -268,7 +256,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 						s.FontSize(12), s.BorderWidth(0), s.Background(s.Transparent)))
 			})
 			dlgDefaultButton("选择文件夹", func() {
-				dockerFolder(a, sid, normRemoteDir(root.Peek()), func(v string) {
+				dockerFolder(a, sid, root.Peek(), func(v string) {
 					root.Set(v)
 					search()
 				})
@@ -298,7 +286,7 @@ func newComposePanel(a *App, t *TerminalTab) (func(), func(bool)) {
 				for i, f := range shown {
 					indexes[f.Path] = i + 1
 				}
-				ui.Table(shown, func(f terminal.DockerComposeFile) string { return f.Path }, []ui.TableColumn{
+				dialogTable(shown, func(f terminal.DockerComposeFile) string { return f.Path }, []ui.TableColumn{
 					{Title: "#", Width: 52, Align: s.Center},
 					{Title: "Compose 路径", Width: 0},
 					{Title: "状态", Width: 100, Align: s.Center},

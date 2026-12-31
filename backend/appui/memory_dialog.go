@@ -281,7 +281,7 @@ func memoryDiagnoseView(app *App, t *TerminalTab, panel ui.Element, sessionID st
 
 	panel.Style(toolDialogPanelStyle())
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Shrink(0), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-		s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+		s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 0, 0, 28))).Children(func() {
 			ui.Column().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Justify(s.Center))).Children(func() {
 				ui.Text("内存 / Swap / OOM 排查").Style(s.Of(titleSt, s.NoWrap(true)))
@@ -377,7 +377,7 @@ func memoryDiagnoseView(app *App, t *TerminalTab, panel ui.Element, sessionID st
 
 	// 底部分隔栏：数据来源说明 + 关闭
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Shrink(0), s.Padding(12, 20), s.Gap(10), s.Align(s.Center),
-		s.Justify(s.SpaceBetween), s.Background(colSidebar), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))).Children(func() {
+		s.Justify(s.SpaceBetween), s.Background(colSidebar), dialogFooterDivider)).Children(func() {
 		ui.Text("数据来源：free -m · swapon -s · dmesg / journalctl").Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true), s.MinWidth(0))).Tooltip("数据来源：free -m · swapon -s · dmesg / journalctl")
 		ui.Spacer()
 		dlgPrimaryButton("关闭", func() { t.dialogOpen.Set("") })
@@ -427,7 +427,7 @@ func oomPane(events []terminal.OOMEvent, rawOOM string) {
 			logNotice("check", msg, "", nil)
 			return
 		}
-		ui.Table(events, func(v terminal.OOMEvent) string { return v.Time + "\x00" + v.Process + "\x00" + strconv.Itoa(v.PID) }, []ui.TableColumn{
+		dialogTable(events, func(v terminal.OOMEvent) string { return v.Time + "\x00" + v.Process + "\x00" + strconv.Itoa(v.PID) }, []ui.TableColumn{
 			{Title: "时间", Width: 210},
 			{Title: "进程", Width: 130},
 			{Title: "PID", Width: 80},
@@ -457,7 +457,7 @@ func swapPane(swaps []terminal.SwapEntry) {
 			logNotice("check", "当前未启用 Swap 分区或文件", "", nil)
 			return
 		}
-		ui.Table(swaps, func(v terminal.SwapEntry) string { return v.Filename + "\x00" + strconv.Itoa(v.Priority) }, []ui.TableColumn{
+		dialogTable(swaps, func(v terminal.SwapEntry) string { return v.Filename + "\x00" + strconv.Itoa(v.Priority) }, []ui.TableColumn{
 			{Title: "设备 / 文件", Width: 0},
 			{Title: "类型", Width: 110},
 			{Title: "总大小", Width: 110, Align: s.End},
@@ -506,7 +506,7 @@ func topPane(shown *ui.Memo[[]terminal.ProcessStats], sortSig *ui.Signal[ui.Sort
 					maxMem = v.MemoryMB
 				}
 			}
-			ui.Table(list, func(v terminal.ProcessStats) string { return v.Name + "\x00" + v.ExePath + "\x00" + v.Command }, []ui.TableColumn{
+			dialogTable(list, func(v terminal.ProcessStats) string { return v.Name + "\x00" + v.ExePath + "\x00" + v.Command }, []ui.TableColumn{
 				{Title: "进程", Width: 0, Sortable: true},
 				{Title: "路径", Width: 0},
 				{Title: "内存", Width: 170, Align: s.End, Sortable: true},

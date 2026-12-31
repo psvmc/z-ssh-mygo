@@ -17,7 +17,7 @@ func symlinkSection(step, title string) {
 }
 
 func symlinkDialog(app *App, t *TerminalTab, panel ui.Element) {
-	b := newRemoteBrowser(app, ui.NewSignal(t.SessionID), "浏览远程文件", false, false)
+	b := newRemoteBrowser(app, ui.NewSignal(t.SessionID), "选择指向目标", false, false)
 	dir := normRemoteDir(t.Path.Peek())
 	symlinkForm(app, t, panel, b, dir)
 	openLoad(func() { b.load(dir) })
@@ -63,14 +63,13 @@ func symlinkForm(app *App, t *TerminalTab, panel ui.Element, b *remoteBrowser, d
 		})
 	}
 	panel.Style(toolDialogPanelStyle(), s.MaxWidth(1020), s.MaxHeight(594))
-	ui.Row().Style(s.Width(s.Fill), s.Height(64), compact(s.Height(50)), s.Padding(0, 20), s.Gap(12), s.Align(s.Center), s.Shrink(0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(64), compact(s.Height(50)), s.Padding(0, 20), s.Gap(12), s.Align(s.Center), s.Shrink(0), dialogHeaderDivider).Children(func() {
 		ui.Box().Style(s.Width(36), s.Height(36), s.Radius(10), s.Background(colAccentSoft), s.Align(s.Center), s.Justify(s.Center)).Children(func() { drawerGlyph(iconLinkSVG, 20, colAccentHover) })
 		ui.Text("添加软连接").Style(titleSt)
 	})
 	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16), s.Gap(14), compact(s.Padding(9), s.Gap(9)), s.Background(colSidebar), s.Align(s.Stretch)).Children(func() {
-		b.view()
 		ui.Column().Style(s.Width(s.Percent(44)), s.MinWidth(246), s.Shrink(0), s.MinHeight(0), s.Padding(16), s.Gap(14), compact(s.Padding(10), s.Gap(7)), s.Radius(10), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Scroll)).Children(func() {
-			symlinkSection("2", "创建软连接")
+			symlinkSection("1", "软连接设置")
 			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 				ui.Text("创建位置").Style(labelSt)
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -98,11 +97,12 @@ func symlinkForm(app *App, t *TerminalTab, panel ui.Element, b *remoteBrowser, d
 				})
 				ui.Show(func() bool { return targetPath() != "" }, func() {
 					ui.Text(targetPath).Style(pathStyle, s.TextColor(colAccentHover)).Tooltip(targetPath)
-				}, func() { ui.Text("请在左侧选择文件或文件夹").Style(subtleSt, s.FontSize(13)) })
+				}, func() { ui.Text("请在右侧选择文件或文件夹").Style(subtleSt, s.FontSize(13)) })
 			})
 		})
+		b.view()
 	})
-	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), compact(s.Padding(8, 16)), s.Gap(10), s.Align(s.Center), s.Shrink(0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), compact(s.Padding(8, 16)), s.Gap(10), s.Align(s.Center), s.Shrink(0), dialogFooterDivider).Children(func() {
 		drawerGlyph(iconWarningSVG, 15, colWarningText)
 		ui.Text("同名软连接将被替换").Style(s.FontSize(12), s.TextColor(colTextMuted))
 		ui.Spacer()

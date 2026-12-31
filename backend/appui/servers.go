@@ -827,7 +827,7 @@ func serverForm(a *App, m *serverFormModel) {
 			s.Overflow(s.Clip), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: colShadowLG})))
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
-			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
+			s.Background(colSidebar), dialogHeaderDivider)).Children(func() {
 			ui.Text(title).Style(titleSt)
 			if !isEditing {
 				ui.Spacer()

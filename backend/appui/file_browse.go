@@ -94,16 +94,17 @@ var monoSt = s.Of(s.Font("Consolas, ui-monospace, Cascadia Code, monospace"))
 // pickDir 为 true 时只列出文件夹（目标目录模式）；pickFile 非空时为「选择文件」模式
 // （文件行显示 选择/已选 按钮），否则为多选模式（复选框 + 全选行）。
 type remoteBrowser struct {
-	app       *App
-	sid       *ui.Signal[string]
-	title     string
-	pickDir   bool
-	accent    bool
-	allowNew  bool
-	noSession string
-	skipLink  bool
-	pickFile  func(FileItem)
-	isPicked  func(string) bool
+	app         *App
+	sid         *ui.Signal[string]
+	title       string
+	pickDir     bool
+	selectedDir *ui.Signal[string]
+	accent      bool
+	allowNew    bool
+	noSession   string
+	skipLink    bool
+	pickFile    func(FileItem)
+	isPicked    func(string) bool
 	// pickAny 为 true 时文件夹行也显示「选择」按钮，进入目录改为双击（软链接目标选择）。
 	pickAny bool
 	busy    *ui.Signal[bool]
@@ -131,23 +132,42 @@ func newRemoteBrowser(app *App, sid *ui.Signal[string], title string, pickDir, a
 
 // load 加载目录；target 为空时使用当前路径。
 func (b *remoteBrowser) load(target string) {
+	if target == "" {
+		target = b.path.Peek()
+	}
+	b.loadDir(target, false)
+}
+
+type remoteListing struct {
+	Path  string     `json:"path"`
+	Files []FileItem `json:"files"`
+}
+
+func readRemoteDir(sid, target string, fallbackHome bool, get func(string, any) error) (remoteListing, error) {
+	read := func(dir string) (remoteListing, error) {
+		var result remoteListing
+		err := get(withQuery("/api/ssh/files", map[string]string{"session_id": sid, "path": dir}), &result)
+		return result, err
+	}
+	result, err := read(target)
+	if err != nil && fallbackHome && target != "" {
+		// ListDir 以空路径读取 SSH 登录用户的主目录，直接使用其返回的路径和文件列表。
+		return read("")
+	}
+	return result, err
+}
+
+func (b *remoteBrowser) loadDir(target string, fallbackHome bool) {
 	sid := b.sid.Peek()
 	if sid == "" {
 		b.files.Set(nil)
 		return
 	}
-	if target == "" {
-		target = b.path.Peek()
-	}
 	b.seq++
 	id := b.seq
 	b.loading.Set(true)
 	go func() {
-		var resp struct {
-			Path  string     `json:"path"`
-			Files []FileItem `json:"files"`
-		}
-		err := b.app.Client.Get(withQuery("/api/ssh/files", map[string]string{"session_id": sid, "path": target}), &resp)
+		resp, err := readRemoteDir(sid, target, fallbackHome, b.app.Client.Get)
 		b.app.schedule(func() {
 			if id != b.seq {
 				return
@@ -176,6 +196,9 @@ func (b *remoteBrowser) load(target string) {
 				list = dirs
 			}
 			b.files.Set(list)
+			if b.selectedDir != nil {
+				b.selectedDir.Set("")
+			}
 			b.path.Set(newPath)
 			b.input.Set(newPath)
 			if !b.pickDir {
@@ -246,7 +269,7 @@ func (b *remoteBrowser) view() {
 		// 面板头：标题 + 当前路径
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12, 8, 12), s.Gap(4), s.Shrink(0))).Children(func() {
 			if b.pickAny {
-				symlinkSection("1", b.title)
+				symlinkSection("2", b.title)
 				ui.Text("可选择文件或文件夹，双击进入目录").Style(subtleSt, s.FontSize(12))
 				return
 			}
@@ -402,6 +425,32 @@ func (b *remoteBrowser) selectAllRow() {
 
 // itemRow 单条文件/文件夹行。
 func (b *remoteBrowser) itemRow(f FileItem) {
+	if b.selectedDir != nil {
+		selected := func() bool { return b.selectedDir.Get() == f.Path }
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(38), s.Padding(5, 10), s.Gap(8), s.Align(s.Center),
+			s.Radius(6), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+				if selected() {
+					return s.Background(colAccentSoft)
+				}
+				return s.Background(s.Transparent)
+			}))).OnClick(func() {
+			if selected() {
+				b.selectedDir.Set("")
+			} else {
+				b.selectedDir.Set(f.Path)
+			}
+		}).OnPointer(func(e ui.PointerEvent) {
+			if e.Kind == ui.PointerPress && e.Button == 0 && e.Clicks == 2 {
+				b.load(f.Path)
+			}
+		}).Children(func() {
+			icon("folder-open", 15, colAccentHover)
+			ui.Text(f.Name).Style(s.FontSize(13), s.TextColor(colText), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Show(selected, func() { drawerGlyph(iconCheckSVG, 16, colAccentHover) })
+			listButton("进入", btnDefault, func() { b.load(f.Path) }).Style(s.MinHeight(26), s.FontSize(12), s.Padding(0, 10))
+		})
+		return
+	}
 	if b.pickDir {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(38), s.Padding(8, 10), s.Gap(8), s.Align(s.Center),
 			s.Radius(6), s.Cursor(s.CursorPointer), s.Background(s.Transparent))).
@@ -412,7 +461,7 @@ func (b *remoteBrowser) itemRow(f FileItem) {
 		return
 	}
 	if b.pickFile != nil {
-		// 批量替换/软链接目标选择：文件夹点击或双击进入，行内显示「选择 / 已选」。
+		// 批量替换单击进入目录，软连接目标选择双击进入目录。
 		picked := func() bool { return b.isPicked(f.Path) }
 		row := ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(38), s.Padding(6, 8), s.Gap(8), s.Align(s.Center),
 			s.Radius(6), s.Background(s.Transparent), s.Dynamic(func() s.Attr {
@@ -453,7 +502,6 @@ func (b *remoteBrowser) itemRow(f FileItem) {
 				if b.pickAny {
 					ui.Show(picked, func() {
 						drawerGlyph(iconCheckSVG, 16, colAccentHover)
-						ui.Text("已选").Style(s.FontSize(12), s.TextColor(colAccentHover))
 					}, func() {
 						listButton("选择", btnDefault, func() { b.pickFile(f) }).Style(s.MinHeight(26), s.FontSize(12), s.Padding(0, 10))
 					})
