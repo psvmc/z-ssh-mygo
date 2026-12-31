@@ -217,7 +217,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 						{Title: "状态", Width: 90, Align: s.Center},
 						{Title: "端口", Width: 72, Align: s.Center},
 						{Title: "内存", Width: 104}, {Title: "创建时间", MinWidth: 132},
-						{Title: "操作", Width: 188, Align: s.Center},
+						{Title: "操作", Width: 224, Align: s.Center},
 					}
 					ui.Dynamic(func() {
 						if load.Get() {
@@ -263,6 +263,7 @@ func dockerManageDialog(app *App, t *TerminalTab, panel ui.Element) {
 							case 7:
 								ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
 									listButton("日志", btnInfo, func() { dockerLogs(app, sessionID, v) })
+									listButton("查看标签", btnDefault, func() { dockerLabelsDialog(app, t, sessionID, v) })
 									if dockerRunning(v) {
 										listButton("停止", btnWarning, func() { action(v, "stop", "停止") })
 										listButton("重启", btnSuccess, func() { action(v, "restart", "重启") })

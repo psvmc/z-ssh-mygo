@@ -286,11 +286,12 @@ func groupServerRow(a *App, srv ServerItem, depth int) {
 }
 
 type layoutPrefs struct {
-	Shortcuts     serverShortcuts
-	FavoriteTools []string `json:",omitempty"`
-	Width         float32
-	GroupID       int64
-	GroupPath     []string `json:",omitempty"`
+	Shortcuts         serverShortcuts
+	FavoriteTools     []string `json:",omitempty"`
+	DockerLabelFilter string   `json:",omitempty"`
+	Width             float32
+	GroupID           int64
+	GroupPath         []string `json:",omitempty"`
 }
 
 func groupPath(groups []GroupItem, id int64) []string {
@@ -355,7 +356,11 @@ func (a *App) applyGroups(list []GroupItem) {
 }
 
 func (a *App) saveLayout() {
-	data, _ := json.Marshal(layoutPrefs{Shortcuts: a.shortcuts.Peek(), Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(), GroupPath: a.selectedGroupPath, FavoriteTools: a.favoriteTools.Peek()})
+	data, _ := json.Marshal(layoutPrefs{
+		Shortcuts: a.shortcuts.Peek(), Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(),
+		GroupPath: a.selectedGroupPath, FavoriteTools: a.favoriteTools.Peek(),
+		DockerLabelFilter: a.dockerLabelFilter,
+	})
 	if err := os.WriteFile(filepath.Join(database.DataDir(), "mygo-layout.json"), data, 0600); err != nil {
 		toastError(err)
 	}

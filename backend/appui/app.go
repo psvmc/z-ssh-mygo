@@ -105,6 +105,7 @@ type App struct {
 	selectedGroupPath []string
 	Sidebar           *ui.Signal[float32]
 	favoriteTools     *ui.Signal[[]string]
+	dockerLabelFilter string
 	shortcuts         *ui.Signal[serverShortcuts]
 	recentFirst       *ui.Signal[bool]
 	ServerSort        *ui.Signal[ui.SortOrder]
@@ -198,6 +199,7 @@ func (a *App) restoreLayoutAtStartup() {
 	a.GroupFilter.Set(pref.GroupID)
 	a.selectedGroupPath = pref.GroupPath
 	a.favoriteTools.Set(pref.FavoriteTools)
+	a.dockerLabelFilter = pref.DockerLabelFilter
 	a.shortcuts.Set(pref.Shortcuts)
 }
 

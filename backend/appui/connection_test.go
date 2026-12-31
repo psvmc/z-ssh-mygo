@@ -49,6 +49,8 @@ func serveTestSSH(conn net.Conn, config *ssh.ServerConfig) {
 					_ = ssh.Unmarshal(r.Payload, &payload)
 					var out string
 					switch {
+					case strings.Contains(payload.Command, "docker container inspect --format '{{json .Config.Labels}}'") && strings.Contains(payload.Command, "4123456789ab"):
+						out = `{"com.docker.compose.project":"demo","region":"East,1=2","empty":""}`
 					case strings.Contains(payload.Command, "docker ps -a --format"):
 						out = "4123456789ab\tdemo-api\talpine:3.20\tUp 3 hours\t0.0.0.0:80->80/tcp\t2026-01-01 08:00:00 +0000 UTC\n5123456789ab\tdemo-db\tpostgres:18\tExited (0)\t\t2026-01-01 09:00:00 +0000 UTC\n"
 					case strings.Contains(payload.Command, "docker images --format"):
@@ -165,6 +167,30 @@ func TestLocalSSHReconnect(t *testing.T) {
 			t.Fatal(label, show.Texts())
 		}
 	}
+	if err := show.Click("查看标签"); err != nil {
+		t.Fatal(err)
+	}
+	if !waitText(t, show, "com.docker.compose.project", 4*time.Second) || !show.HasExactText("（空值）") {
+		t.Fatal(show.Texts())
+	}
+	if err := show.Focus("搜索标签键或值"); err != nil {
+		t.Fatal(err)
+	}
+	show.Type("east")
+	show.Frame()
+	if show.HasExactText("com.docker.compose.project") || !show.HasExactText("region") {
+		t.Fatal(show.Texts())
+	}
+	for label, want := range map[string]string{"复制键": "region", "复制值": "East,1=2"} {
+		if err := show.Click(label); err != nil || show.Clipboard() != want {
+			t.Fatal(label, err)
+		}
+	}
+	if err := show.Click("复制全部 JSON"); err != nil || !strings.Contains(show.Clipboard(), "com.docker.compose.project") {
+		t.Fatal(err)
+	}
+	show.Key(0, ui.KeyEscape)
+	show.Frame()
 	if err := show.Click("镜像管理"); err != nil {
 		t.Fatal(err)
 	}

@@ -127,6 +127,16 @@ func registerSSHFileRoutes(mux *http.ServeMux, sshMgr *terminal.Manager) {
 	mux.HandleFunc("/api/ssh/docker/action", func(w http.ResponseWriter, r *http.Request) {
 		handleSSHDockerAction(w, r, sshMgr)
 	})
+	mux.HandleFunc("GET /api/ssh/docker/labels", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		data, err := sshMgr.DockerLabels(q.Get("session_id"), q.Get("id"), q.Get("kind"))
+		if err != nil {
+			writeSSHJSONError(w, 400, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
+	})
 	mux.HandleFunc("/api/ssh/docker/logs", func(w http.ResponseWriter, r *http.Request) {
 		handleSSHDockerLogs(w, r, sshMgr)
 	})

@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"sort"
@@ -587,6 +588,44 @@ func (m *Manager) ControlDockerService(sessionID, id, name, kind, action string,
 
 	_, err = runCommandCombined(sess, cmd)
 	return err
+}
+
+func dockerLabelsCommand(id, kind string) (string, error) {
+	if !isValidDockerRef(id) || strings.HasPrefix(id, "-") {
+		return "", fmt.Errorf("无效的 Docker ID")
+	}
+	switch kind {
+	case "container":
+		return "docker container inspect --format '{{json .Config.Labels}}' " + shellQuote(id), nil
+	case "swarm":
+		return "docker service inspect --format '{{json .Spec.TaskTemplate.ContainerSpec.Labels}}' " + shellQuote(id), nil
+	default:
+		return "", fmt.Errorf("未知的 Docker 类型")
+	}
+}
+
+// DockerLabels 只读取容器标签，不传输完整的 inspect 配置。
+func (m *Manager) DockerLabels(sid, id, kind string) (map[string]string, error) {
+	cmd, err := dockerLabelsCommand(id, kind)
+	if err != nil {
+		return nil, err
+	}
+	sess, err := m.getSession(sid)
+	if err != nil {
+		return nil, err
+	}
+	out, err := runCommandCombined(sess, cmd)
+	if err != nil {
+		return nil, err
+	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(out), &labels); err != nil {
+		return nil, fmt.Errorf("无法解析 Docker 标签: %w", err)
+	}
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return labels, nil
 }
 
 // GetDockerServiceLogs 返回远程 Docker 容器或 Swarm 服务的最近日志
