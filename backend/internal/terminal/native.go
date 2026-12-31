@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"golang.org/x/crypto/ssh"
 	"io"
 	"strings"
 	"sync"
@@ -30,7 +31,15 @@ func (m *Manager) NativeStream(sessionID string) (io.ReadWriteCloser, error) {
 			readers.Go(func() { _, _ = io.Copy(w, src) })
 		}
 	}
-	go func() { readers.Wait(); _ = w.Close() }()
+	go func() {
+		readers.Wait()
+		err := sess.Session.Wait()
+		if _, missing := err.(*ssh.ExitMissingError); missing {
+			_ = w.CloseWithError(err)
+		} else {
+			_ = w.Close()
+		}
+	}()
 	return &nativeStream{mgr: m, sess: sess, output: r}, nil
 }
 

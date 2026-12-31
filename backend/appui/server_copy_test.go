@@ -60,3 +60,37 @@ func TestServerCopyConnection(t *testing.T) {
 		})
 	}
 }
+
+func TestPasteConnection(t *testing.T) {
+	a := newTestApp(t)
+	m := newServerFormModel()
+	a.GroupFilter.Set(7)
+	a.ServerDialog.Set(true)
+	tt := ui.NewTester(func() { serverForm(a, m) }, 1150, 750)
+	defer tt.Close()
+	paste := func(raw string) {
+		t.Helper()
+		tt.SetClipboard(raw)
+		if err := tt.Click("粘贴连接"); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	paste(`{"name":"测试","host":"example.invalid","username":"root","password":"a\"b","type":"ssh","port":2222,"group_id":99}`)
+	if m.name.Peek() != "测试" || m.password.Peek() != "a\"b" || m.port.Peek() != "2222" || m.groupID.Peek() != "7" || m.editing.Peek() {
+		t.Fatal("incorrect ssh form")
+	}
+	paste("invalid")
+	paste(`{"host":"wrong","port":65536}`)
+	if m.host.Peek() != "example.invalid" {
+		t.Fatal("invalid input modified form")
+	}
+	paste(`{"host":"work","type":"rdp"}`)
+	if m.port.Peek() != "3389" || m.password.Peek() != "" {
+		t.Fatal("invalid RDP defaults")
+	}
+	paste(`{"host":"key","auth_method":"key","private_key":"dummy"}`)
+	if m.privateKey.Peek() != "" || m.port.Peek() != "22" || m.authMethod.Peek() != "key" {
+		t.Fatal("invalid SSH key form")
+	}
+}

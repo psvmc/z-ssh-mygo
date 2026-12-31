@@ -93,7 +93,7 @@ func remoteFileIcon(f FileItem) {
 		}
 	}
 	ui.Box().Style(s.Of(s.Width(20), s.Height(20), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))).Tooltip(tip).Children(func() {
-		drawerGlyph(symbol.glyph, 20, symbol.color)
+		drawerGlyph(symbol.glyph, 18, symbol.color)
 		if f.IsSymlink {
 			ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(-1), s.Bottom(-1), s.Width(11), s.Height(11), s.Radius(3), s.Background(colSurface), s.Align(s.Center), s.Justify(s.Center))).Children(func() { drawerGlyph(remoteLinkBadge, 11, colInfoText) })
 		}

@@ -286,6 +286,9 @@ func Create(name, host string, port int, username, password, privateKey, authMet
 
 // Update 更新服务器
 func Update(id int64, name, host string, port int, username, password, privateKey, authMethod, serverType string, groupID int64) error {
+	if err := database.Backup(); err != nil {
+		return err
+	}
 	authMethod = normalizeAuthMethod(serverType, authMethod)
 	password, privateKey, err := mergeCredentials(id, authMethod, password, privateKey)
 	if err != nil {
@@ -306,6 +309,9 @@ func Update(id int64, name, host string, port int, username, password, privateKe
 
 // Delete 删除服务器
 func Delete(id int64) error {
+	if err := database.Backup(); err != nil {
+		return err
+	}
 	_, err := database.DB().Exec("DELETE FROM servers WHERE id = ?", id)
 	return err
 }

@@ -3,6 +3,7 @@ package update
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -383,10 +384,13 @@ func ApplyUpdate() error {
 	if !Enabled {
 		return fmt.Errorf("开发模式不支持自动更新")
 	}
-	if GetDownloadProgress().Active {
+	progressMu.Lock()
+	if progress.Active {
+		progressMu.Unlock()
 		return fmt.Errorf("更新正在进行中，请稍候")
 	}
-	setProgress("preparing", 0, 0, 0)
+	progress = models.UpdateDownloadProgress{Active: true, Stage: "preparing"}
+	progressMu.Unlock()
 	releaseMu.RLock()
 	rel := latestRel
 	releaseMu.RUnlock()
@@ -419,6 +423,11 @@ func ApplyUpdate() error {
 		return fmt.Errorf("下载更新包失败: %w", err)
 	}
 	setStage("verifying", asset.Size)
+	if err := verifyPackage(rel, asset.Name, path); err != nil {
+		_ = os.Remove(path)
+		clearProgress()
+		return fmt.Errorf("更新包校验失败: %w", err)
+	}
 	plan, err := planInstall(path)
 	if err != nil {
 		clearProgress()
@@ -472,6 +481,54 @@ func clearProgress() {
 }
 
 // downloadFile 下载文件并持续更新全局进度。
+func verifyPackage(rel releaseInfo, name, path string) error {
+	manifest := strings.TrimRight(webBase, "/") + "/releases/download/" + url.PathEscape(rel.TagName) + "/SHA256SUMS.txt"
+	for _, v := range rel.Assets {
+		if v.Name == "SHA256SUMS.txt" && v.BrowserDownloadURL != "" {
+			manifest = v.BrowserDownloadURL
+			break
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifest, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("无法读取 SHA256SUMS.txt (HTTP %d)", resp.StatusCode)
+	}
+	lines := bufio.NewScanner(io.LimitReader(resp.Body, 128<<10))
+	for lines.Scan() {
+		fields := strings.Fields(lines.Text())
+		if len(fields) != 2 || strings.TrimPrefix(fields[1], "*") != name {
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		hash := sha256.New()
+		if _, err = io.Copy(hash, f); err != nil {
+			return err
+		}
+		if !strings.EqualFold(fmt.Sprintf("%x", hash.Sum(nil)), fields[0]) {
+			return fmt.Errorf("SHA-256 不匹配，已停止安装")
+		}
+		return nil
+	}
+	if err := lines.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("校验清单缺少 %s", name)
+}
+
 func downloadFile(asset *releaseAsset, dst string) error {
 	req, err := http.NewRequest(http.MethodGet, asset.BrowserDownloadURL, nil)
 	if err != nil {
@@ -502,7 +559,7 @@ func downloadFile(asset *releaseAsset, dst string) error {
 		}
 	}()
 	buf := make([]byte, 32*1024)
-	var written int64
+	var written, prevWritten int64
 	rate := 0.0
 	last := time.Now()
 	setProgress("downloading", 0, total, 0)
@@ -515,7 +572,13 @@ func downloadFile(asset *releaseAsset, dst string) error {
 			written += int64(n)
 			now := time.Now()
 			if elapsed := now.Sub(last).Seconds(); elapsed >= 0.2 {
-				rate = float64(n)/elapsed*0.3 + rate*0.7
+				speed := float64(written-prevWritten) / elapsed
+				if rate == 0 {
+					rate = speed
+				} else {
+					rate = speed*0.3 + rate*0.7
+				}
+				prevWritten = written
 				last = now
 			}
 			setProgress("downloading", written, total, rate)

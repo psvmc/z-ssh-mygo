@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
@@ -67,6 +68,13 @@ func serverManageView(a *App) ui.Element {
 				s.Background(colBG))).Children(func() {
 				// 搜索与操作行
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(40), s.Gap(8), s.Align(s.Center), s.Shrink(0))).Children(func() {
+					ui.Dynamic(func() {
+						label := "最近连接"
+						if a.recentFirst.Get() {
+							label = "默认排序"
+						}
+						dlgDefaultButton(label, func() { a.recentFirst.Set(!a.recentFirst.Peek()) })
+					})
 					// 搜索框
 					ui.Row().Style(s.Of(s.Width(440), s.Height(32), s.MaxWidth(440), s.MinWidth(160), s.Radius(8),
 						s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Align(s.Center),
@@ -165,25 +173,25 @@ func serverManageView(a *App) ui.Element {
 	})
 }
 
-// typeTab 参考分段筛选（.file-migrate-mode__switch）：选中绿色实心白字。
+// typeTab 使用浅底分段选择器区分当前连接类型。
 func typeTab(a *App, id, label string) {
 	active := func() bool { return a.TypeFilter.Get() == id }
-	ui.Row().Style(s.Of(s.Height(28), s.Gap(5), s.Padding(0, 10), s.MinWidth(88), s.Radius(7), s.Align(s.Center),
+	ui.Row().Style(s.Of(s.Height(28), s.Gap(5), s.Padding(0, 10), s.MinWidth(78), s.Radius(6), s.Align(s.Center),
 		s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if active() {
-				return s.Of(s.Background(colAccent), s.TextColor(colAccentWhite))
+				return s.Of(s.Background(colSurface), s.TextColor(colAccentHover))
 			}
 			return s.Of(s.Background(s.Transparent), s.TextColor(colTextMuted))
 		}))).OnClick(func() { a.TypeFilter.Set(id) }).Children(func() {
 		ui.Icon(svgByName(map[string]string{"all": "list", "ssh": "connection", "rdp": "monitor"}[id])).Style(s.Of(s.Width(14), s.Height(14), s.Dynamic(func() s.Attr {
 			if active() {
-				return s.TextColor(colAccentWhite)
+				return s.TextColor(colAccentHover)
 			}
 			return s.TextColor(colTextMuted)
 		})))
 		ui.Text(label).Style(s.Of(s.FontSize(13), s.Dynamic(func() s.Attr {
 			if active() {
-				return s.Of(s.FontWeight(s.Medium), s.TextColor(colAccentWhite))
+				return s.Of(s.FontWeight(s.Semibold), s.TextColor(colAccentHover))
 			}
 			return s.TextColor(colTextMuted)
 		})))
@@ -220,12 +228,12 @@ func (a *App) serverTable() {
 		})
 	})
 	cols := []ui.TableColumn{
-		{Title: "#", Width: 52, Align: s.Center},
-		{Title: "类型", Width: 64, Align: s.Center},
+		{Title: "#", Width: 40, Align: s.Center},
+		{Title: "类型", Width: 52, Align: s.Center},
 		{Title: "名称", Width: 0, MinWidth: 120, Sortable: true},
-		{Title: "地址", Width: 180, Sortable: true},
+		{Title: "地址", Width: 156, Sortable: true},
 		{Title: "用户名", Width: 112},
-		{Title: "操作", Width: 220, Align: s.Center},
+		{Title: "操作", Width: 182, Align: s.Center},
 	}
 	rows := a.filteredServersForBind()
 	index := map[int64]int{}
@@ -245,30 +253,31 @@ func (a *App) serverTable() {
 				}
 			}).Children(func() {
 				ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
-					ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText)))
+					ui.Text(v.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText), s.MinWidth(0), s.SingleLine(true))).Tooltip(v.Name)
 					copyChip(a, v.Name)
 				})
-				ui.Text(func() string {
-					if v.GroupName == "" {
-						return "未分组"
+				ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
+					if a.shortcuts.Get().Pinned[v.ID] {
+						ui.Text("★").Style(s.Of(s.FontSize(13), s.Shrink(0), s.TextColor(colWarningText))).Tooltip("已置顶")
 					}
-					return v.GroupName
-				}()).Style(subtleSt)
+					group := v.GroupName
+					if group == "" {
+						group = "未分组"
+					}
+					ui.Text(group).Style(s.Of(subtleSt, s.MinWidth(0), s.SingleLine(true))).Tooltip(group)
+				})
 			})
 		case 3:
 			ui.Column().Style(s.Of(s.Gap(2))).Children(func() {
 				ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center))).Children(func() {
-					ui.Box().Style(s.Of(s.Padding(3, 8), s.Radius(5), s.Background(colCodeBG),
-						s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
-						ui.Text(v.Host).Style(s.Of(s.FontSize(12), s.TextColor(colText), s.NoWrap(true)))
-					})
+					ui.Text(v.Host).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.MinWidth(0), s.SingleLine(true))).Tooltip(v.Host)
 					copyChip(a, v.Host)
 				})
 				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-					ui.Text("port").Style(s.Of(s.FontSize(10), s.FontWeight(s.Semibold), s.Padding(0, 6),
-						s.Radius(4), s.TextColor(colTextMuted), s.Background(colMuted),
-						s.BorderWidth(1), s.BorderColor(colBorder)))
-					ui.Text(strconv.Itoa(v.Port)).Style(subtleSt)
+					ui.Textf("端口 %d", v.Port).Style(subtleSt)
+					if stat, ok := a.shortcuts.Get().Recent[v.ID]; ok && v.Type == "ssh" {
+						ui.Textf("%d ms", stat.Millis).Style(subtleSt).Tooltip("上次连接耗时 · " + time.UnixMilli(stat.When).Format("01-02 15:04"))
+					}
 				})
 			})
 		case 4:
@@ -289,17 +298,22 @@ func (a *App) serverTable() {
 				}
 				listButton("编辑", btnInfo, func() { a.openServerDialog(v.ID) })
 				actionMenu("更多", btnList, func(m *ui.Menu) {
+					label := "收藏置顶"
+					if a.shortcuts.Peek().Pinned[v.ID] {
+						label = "取消置顶"
+					}
+					m.Item(label).OnClick(func() { a.togglePin(v.ID) })
 					m.Item("复制连接").OnClick(func() { target = v; copyOpen.Set(true) })
 					m.Item("创建副本").OnClick(func() { a.cloneServer(v.ID) })
 					m.Item("删除").Danger().OnClick(func() { a.deleteServer(v.ID) })
 				})
 			})
 		}
-	}).Sort(a.ServerSort).RowHeight(64).OnActivate(func(v ServerItem) {
+	}).Sort(a.ServerSort).RowHeight(60).OnActivate(func(v ServerItem) {
 		a.connectRow(v)
 	}).RowLabel(func(v ServerItem) string { return v.Name + " " + v.Host }).Label("服务器列表")
 	// TableElement.Rows 是每行共用的列表，为其设置底部分割线。
-	tb.Rows.RowStyle(s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)))
+	tb.Rows.RowStyle(s.Of(s.Hover(s.Background(colTableHover)), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)))
 }
 
 func (a *App) copyServerConnection(id int64) error {
@@ -334,7 +348,7 @@ func (a *App) connectRow(v ServerItem) {
 }
 
 func copyChip(a *App, text string) ui.Element {
-	return ui.Box().Style(s.Of(s.Width(22), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
+	return ui.Box().Style(s.Of(s.Width(20), s.Height(20), s.Shrink(0), s.Radius(4), s.Hover(s.Background(colMuted)), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent))).Tooltip("复制").OnClick(func() {
 		if c := ui.Current(); c != nil {
 			c.WriteClipboard(text)
@@ -364,7 +378,7 @@ func (a *App) protoBadge(proto string) ui.Element {
 		border = colInfoBorder
 		fg = colInfoText
 	}
-	return ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(999), s.Background(bg),
+	return ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(8), s.Background(bg),
 		s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center))).
 		Tooltip(label + " · " + strings.ToUpper(proto)).Children(func() {
 		icon(glyph, 16, fg)
@@ -464,6 +478,14 @@ func (a *App) baseServers() []ServerItem {
 }
 func (a *App) filteredServersForBind() []ServerItem {
 	rows := a.baseServers()
+	pref, recent := a.shortcuts.Get(), a.recentFirst.Get()
+	sort.SliceStable(rows, func(i, j int) bool {
+		l, r := rows[i].ID, rows[j].ID
+		if pref.Pinned[l] != pref.Pinned[r] {
+			return pref.Pinned[l]
+		}
+		return recent && pref.Recent[l].When > pref.Recent[r].When
+	})
 	typ := a.TypeFilter.Get()
 	if typ == "all" {
 		return rows
@@ -516,10 +538,15 @@ func (a *App) connectServer(srv ServerItem, connType string) {
 		return
 	}
 	go func() {
+		start := time.Now()
 		err := a.Client.Post(withQuery("/api/connect", map[string]string{
 			"id": strconv.FormatInt(srv.ID, 10), "type": connType,
 		}), nil, nil)
-		a.postError(err)
+		if err == nil {
+			a.schedule(func() { a.recordConnection(srv.ID, time.Since(start)) })
+		} else {
+			a.postError(err)
+		}
 	}()
 }
 
@@ -733,6 +760,61 @@ func serverPasswordInput(password *ui.Signal[string]) {
 	})
 }
 
+func (m *serverFormModel) pasteConnection(a *App) {
+	var d ServerDetail
+	raw := strings.TrimSpace(ui.Current().Clipboard().Text())
+	if json.Unmarshal([]byte(raw), &d) != nil || strings.TrimSpace(d.Host) == "" {
+		toast("请复制包含 host 的单条连接 JSON")
+		return
+	}
+	d.Host = strings.TrimSpace(d.Host)
+	d.Type = strings.ToLower(strings.TrimSpace(d.Type))
+	d.AuthMethod = strings.ToLower(strings.TrimSpace(d.AuthMethod))
+	if d.Type == "" {
+		d.Type = "ssh"
+	}
+	if d.Type != "ssh" && d.Type != "rdp" {
+		toast("连接类型仅支持 SSH 或 RDP")
+		return
+	}
+	if d.AuthMethod != "" && d.AuthMethod != "password" && (d.AuthMethod != "key" || d.Type != "ssh") {
+		toast("不支持该认证方式")
+		return
+	}
+	if d.Port < 0 || d.Port > 65535 {
+		toast("端口应在 1 到 65535 之间")
+		return
+	}
+	if d.Port == 0 && d.Type == "rdp" {
+		d.Port = 3389
+	}
+	if strings.TrimSpace(d.Name) == "" {
+		d.Name = d.Host
+	}
+	// 跨设备粘贴时，原分组可能不存在。
+	group := a.GroupFilter.Peek()
+	for _, g := range a.Groups.Peek() {
+		if g.ID == d.GroupID {
+			group = g.ID
+			break
+		}
+	}
+	d.GroupID = group
+	d.PrivateKey = ""
+	if d.AuthMethod == "key" {
+		d.Password = ""
+	}
+	if err := m.fill(a, 0, &d); err != nil {
+		toastError(err)
+		return
+	}
+	if d.AuthMethod == "key" {
+		toast("已填入连接信息，请另行选择 SSH 私钥")
+		return
+	}
+	toast("已填入连接信息，请核对后保存")
+}
+
 // serverForm 复刻 ServerFormDialog：80% 宽、label-width 96、连接类型/验证方式单选、名称+所属分组、IP+端口、用户名+密码/密钥。
 func serverForm(a *App, m *serverFormModel) {
 	dialogWithClose(a.ServerDialog, func(panel ui.Element) {
@@ -747,6 +829,10 @@ func serverForm(a *App, m *serverFormModel) {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(16, 48, 16, 20), s.Align(s.Center),
 			s.Background(colSidebar), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder))).Children(func() {
 			ui.Text(title).Style(titleSt)
+			if !isEditing {
+				ui.Spacer()
+				dlgDefaultButton("粘贴连接", func() { m.pasteConnection(a) }).Tooltip("从剪贴板读取连接 JSON，填入当前表单")
+			}
 		})
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Overflow(s.Scroll))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16))).Children(func() {

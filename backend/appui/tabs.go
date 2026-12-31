@@ -1,9 +1,11 @@
 package appui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"slices"
 	"strconv"
+	"time"
 	"z-ssh-mygo/backend/internal/terminal"
 )
 
@@ -22,7 +24,13 @@ func (a *App) tabBar() {
 				if hidden[t.ID] {
 					continue
 				}
-				tabButton(a.ActiveTab, t.ID, t.ServerName, true, wrapIcon(iconConnectionSVG), func() { a.ActiveTab.Set(t.ID) }, func() { a.closeTerminalTab(t.ID) }).PopoverMenu(a.tabMenu(t))
+				target := ui.NewSignal(false)
+				tabButton(a.ActiveTab, t.ID, t.ServerName, true, wrapIcon(iconConnectionSVG), func() { a.ActiveTab.Set(t.ID) }, func() { a.closeTerminalTab(t.ID) }).PopoverMenu(a.tabMenu(t)).Drag(t).OnDragOver(func(src *TerminalTab, over bool) { target.Set(over && src != t) }).Style(s.Dynamic(func() s.Attr {
+					if target.Get() {
+						return s.Of(s.BorderColor(colAccent), s.Background(colAccentSoft))
+					}
+					return s.Of()
+				})).OnDrop(func(src *TerminalTab, _ ui.Point) { target.Set(false); a.moveTab(src, t) })
 			}
 			if len(hidden) > 0 {
 				ui.Spacer()
@@ -85,6 +93,9 @@ func (a *App) tabMenu(target *TerminalTab) func(*ui.Menu) {
 		bulk := func(label string, group []*TerminalTab) {
 			m.Item(label).Disabled(len(group) == 0).OnClick(func() { a.closeTabs(group) })
 		}
+		if i >= 0 {
+			bulk("关闭其他标签", slices.Delete(slices.Clone(tabs), i, i+1))
+		}
 		bulk("关闭左侧标签", tabs[:max(0, i)])
 		bulk("关闭右侧标签", tabs[i+1:])
 		var same []*TerminalTab
@@ -98,6 +109,14 @@ func (a *App) tabMenu(target *TerminalTab) func(*ui.Menu) {
 		m.Separator()
 		bulk("关闭所有标签", tabs)
 	}
+}
+func (a *App) moveTab(src, dst *TerminalTab) {
+	tabs := slices.Clone(a.TerminalTabs.Peek())
+	i, j := slices.Index(tabs, src), slices.Index(tabs, dst)
+	if i < 0 || j < 0 || i == j {
+		return
+	}
+	a.TerminalTabs.Set(slices.Insert(slices.Delete(tabs, i, i+1), j, src))
 }
 func (a *App) closeTerminalTab(id string) {
 	for _, t := range a.TerminalTabs.Peek() {
@@ -150,6 +169,31 @@ func (a *App) openAfter(id int64, name string, after *TerminalTab) {
 	a.connectTab(t)
 }
 
+func (t *TerminalTab) cancelRetry() {
+	if t.retryTimer != nil {
+		t.retryTimer.Stop()
+		t.retryTimer = nil
+	}
+	t.retryGeneration++
+	t.countdown.Set(0)
+}
+func (a *App) retryLater(t *TerminalTab) {
+	t.cancelRetry()
+	gen := t.retryGeneration
+	var tick func(int)
+	tick = func(n int) {
+		if gen != t.retryGeneration || t.Status.Peek() != "disconnected" || !slices.Contains(a.TerminalTabs.Peek(), t) {
+			return
+		}
+		t.countdown.Set(n)
+		if n == 0 {
+			a.reconnectTerminal(t)
+			return
+		}
+		t.retryTimer = time.AfterFunc(time.Second, func() { a.schedule(func() { tick(n - 1) }) })
+	}
+	tick(5)
+}
 func (a *App) reconnectTerminal(t *TerminalTab) {
 	if st := t.Status.Peek(); st == "reconnecting" || st == "connecting" {
 		return
@@ -169,6 +213,7 @@ func (a *App) reconnectTerminal(t *TerminalTab) {
 }
 
 func (a *App) connectTab(t *TerminalTab) {
+	started := time.Now()
 	go func() {
 		var resp struct {
 			SessionID  string `json:"session_id"`
@@ -204,6 +249,7 @@ func (a *App) connectTab(t *TerminalTab) {
 			t.AuthMethod.Set(resp.AuthMethod)
 			t.Path.Set(resp.Home)
 			t.Status.Set("connected")
+			a.recordConnection(t.ServerID, time.Since(started))
 			a.startNativeReader(t, stream)
 			if t.currentCols > 0 {
 				go a.SSH.ResizeNative(resp.SessionID, t.currentRows, t.currentCols)

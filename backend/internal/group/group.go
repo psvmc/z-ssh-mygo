@@ -98,6 +98,9 @@ func Create(name string, parentID int64) (int64, error) {
 
 // Update 更新分组
 func Update(id int64, name string, parentID int64) error {
+	if err := database.Backup(); err != nil {
+		return err
+	}
 	if err := validateMaxTwoLevels(id, parentID); err != nil {
 		return err
 	}
@@ -169,6 +172,9 @@ func CollectGroupIDs(groupID int64) ([]int64, error) {
 
 // Delete 删除分组
 func Delete(id int64) error {
+	if err := database.Backup(); err != nil {
+		return err
+	}
 	_, err := database.DB().Exec("DELETE FROM server_groups WHERE id = ?", id)
 	return err
 }

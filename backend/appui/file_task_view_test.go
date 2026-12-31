@@ -26,6 +26,11 @@ func TestFileTaskDialog(t *testing.T) {
 	if !tt.HasExactText("已处理 5 / 12 项") || !tt.HasExactText("部分失败") {
 		t.Fatal(tt.Texts())
 	}
+	active.progress.Set(taskProgress{processed: 5, current: "file.zip", written: 1024, totalBytes: 4096, rate: 1024})
+	tt.Frame()
+	if !tt.HasText("1.0 KB/s") || !tt.HasText("预计剩余 3s") {
+		t.Fatal(tt.Texts())
+	}
 	click("查看失败详情")
 	if !tt.HasText("权限不足") {
 		t.Fatal(tt.Texts())

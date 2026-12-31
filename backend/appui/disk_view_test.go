@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"z-ssh-mygo/backend/internal/terminal"
 )
 
 func TestDiskViewReadOnly(t *testing.T) {
@@ -12,7 +13,8 @@ func TestDiskViewReadOnly(t *testing.T) {
 		t.Fatal("unexpected disk tools")
 	}
 	lv := partitionNode{Kind: "lv", Name: "data", Path: "/dev/prod/data", VGName: "prod", LVName: "data", Size: "80G", FSType: "xfs", Mounted: true, MountPoint: "/srv"}
-	lv.Children = []partitionNode{{Kind: "filesystem", Name: "xfs", FSType: "xfs", Path: lv.Path, MountPoint: "/srv", Mounted: true}}
+	lv.Usage = &terminal.DiskStats{SizeMB: 81920, UsedMB: 40960, AvailMB: 40960, UsagePercent: 50}
+	lv.Children = []partitionNode{{Kind: "filesystem", Name: "xfs", FSType: "xfs", Path: lv.Path, MountPoint: "/srv", Mounted: true, Usage: lv.Usage}}
 	vg := partitionNode{Kind: "vg", Name: "prod", Path: "/dev/prod", VGName: "prod", Size: "90G", PVCount: 1, LVCount: 1, Children: []partitionNode{lv}}
 	pv := partitionNode{Kind: "pv", Name: "vda1", Path: "/dev/vda1", VGName: "prod", Size: "90G", Children: []partitionNode{vg}}
 	part := partitionNode{Kind: "partition", Name: "vda1", Path: "/dev/vda1", Size: "90G", FSType: "LVM2_member", Children: []partitionNode{pv}}
@@ -34,7 +36,7 @@ func TestDiskViewReadOnly(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	if !tt.HasExactText("prod/data") || !tt.HasExactText("1 PV · 1 LV") {
+	if !tt.HasExactText("prod/data") || !tt.HasExactText("1 PV · 1 LV") || !tt.HasExactText("50%") {
 		t.Fatal(tt.Texts())
 	}
 	click("全部折叠")

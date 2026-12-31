@@ -105,6 +105,8 @@ type App struct {
 	selectedGroupPath []string
 	Sidebar           *ui.Signal[float32]
 	favoriteTools     *ui.Signal[[]string]
+	shortcuts         *ui.Signal[serverShortcuts]
+	recentFirst       *ui.Signal[bool]
 	ServerSort        *ui.Signal[ui.SortOrder]
 	Keyword           *ui.Signal[string]
 	TypeFilter        *ui.Signal[string]
@@ -175,6 +177,11 @@ func NewApp(ssh *terminal.Manager) *App {
 		SyncBusy:       ui.NewSignal(false),
 		StatusDialog:   ui.NewSignal(false),
 	}
+	a.shortcuts = ui.NewSignalFunc(serverShortcuts{}, nil)
+	a.recentFirst = ui.NewSignal(false)
+	if ssh != nil {
+		ssh.ConfirmHost = a.confirmHost
+	}
 	a.restoreLayoutAtStartup()
 	return a
 }
@@ -191,6 +198,7 @@ func (a *App) restoreLayoutAtStartup() {
 	a.GroupFilter.Set(pref.GroupID)
 	a.selectedGroupPath = pref.GroupPath
 	a.favoriteTools.Set(pref.FavoriteTools)
+	a.shortcuts.Set(pref.Shortcuts)
 }
 
 // schedule 在主线程执行 UI 状态更新。
@@ -240,6 +248,9 @@ func (a *App) startNativeReader(t *TerminalTab, stream io.ReadWriteCloser) {
 					if t.SessionID == sid {
 						t.close(a)
 						t.Status.Set("disconnected")
+						if err != io.EOF {
+							a.retryLater(t)
+						}
 					}
 				})
 				return

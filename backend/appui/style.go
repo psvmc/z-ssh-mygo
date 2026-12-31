@@ -17,7 +17,7 @@ var (
 	nightField       = s.Hex("#303943")
 	nightPressed     = s.Hex("#404c59")
 	nightText        = s.Hex("#d3d9df")
-	nightMuted       = s.Hex("#a4b1bf")
+	nightMuted       = s.Hex("#afbccb")
 	nightAccent      = s.Hex("#73bdab")
 	nightAccentHover = s.Hex("#91cfbc")
 	nightOnAccent    = s.Hex("#102d27")
@@ -29,7 +29,7 @@ var (
 
 // 亮色与暗色语义色。
 var (
-	colBG           = s.LightDark(s.Hex("#eef1f6"), nightBG)
+	colBG           = s.LightDark(s.Hex("#f1f4f8"), nightBG)
 	colSurface      = s.LightDark(s.Hex("#ffffff"), nightPanel)
 	colElevated     = s.LightDark(s.Hex("#ffffff"), nightField)
 	colSidebar      = s.LightDark(s.Hex("#f8fafc"), nightSidebar)
@@ -38,12 +38,12 @@ var (
 	colMuted        = s.LightDark(s.Hex("#f1f5f9"), nightField)
 	colCodeBG       = s.LightDark(s.Hex("#f1f5f9"), nightField)
 	colStripe       = s.LightDark(s.Hex("#fafbfc"), s.Hex("#283039"))
-	colTableHover   = s.LightDark(s.Hex("#f1f5f9"), nightField)
+	colTableHover   = s.LightDark(s.Hex("#f3f9f6"), nightField)
 	colPanelGradEnd = s.LightDark(s.Hex("#f8fafc"), s.Hex("#283039"))
 
-	colAccent      = s.LightDark(s.Hex("#22c55e"), nightAccent)
-	colAccentHover = s.LightDark(s.Hex("#16a34a"), nightAccentHover)
-	colAccentSoft  = s.LightDark(s.RGBA(34, 197, 94, 0.12), nightAccent.Alpha(0.14))
+	colAccent      = s.LightDark(s.Hex("#158441"), nightAccent)
+	colAccentHover = s.LightDark(s.Hex("#126e3b"), nightAccentHover)
+	colAccentSoft  = s.LightDark(s.RGBA(22, 163, 74, 0.10), nightAccent.Alpha(0.14))
 	// colAccentWhite 为落在主色实心背景上的前景色：暗色主色偏亮，改用深色字保证对比度。
 	colAccentWhite = s.LightDark(s.Hex("#ffffff"), nightOnAccent)
 
@@ -55,10 +55,10 @@ var (
 	colDangerSolid = s.LightDark(s.Hex("#dc2626"), s.Hex("#b91c1c"))
 
 	colText      = s.LightDark(s.Hex("#1e293b"), nightText)
-	colTextMuted = s.LightDark(s.Hex("#64748b"), nightMuted)
+	colTextMuted = s.LightDark(s.Hex("#596c82"), nightMuted)
 	// 边线统一使用更淡的描边色，视觉上更细、更轻；MyGo 的边框绘制最小为 1 物理像素，无法再窄。
-	colBorder     = s.LightDark(s.RGBA(15, 23, 42, 0.08), s.RGBA(204, 219, 231, 0.07))
-	colTermBorder = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(204, 219, 231, 0.07))
+	colBorder     = s.LightDark(s.RGBA(15, 23, 42, 0.08), s.RGBA(204, 219, 231, 0.12))
+	colTermBorder = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(204, 219, 231, 0.12))
 
 	colInfoSoft   = s.LightDark(s.RGBA(59, 130, 246, 0.12), s.RGBA(143, 183, 220, 0.14))
 	colInfoBorder = s.LightDark(s.RGBA(59, 130, 246, 0.28), s.RGBA(143, 183, 220, 0.3))
@@ -75,7 +75,7 @@ var (
 
 	colTermScreenBG  = s.LightDark(s.Hex("#f4f6f9"), nightTerminal)
 	colTermScreenBrd = s.LightDark(s.RGBA(34, 197, 94, 0.28), nightAccent.Alpha(0.28))
-	colTerminalPane  = s.LightDark(s.Hex("#eef1f6"), nightBG)
+	colTerminalPane  = s.LightDark(s.Hex("#f1f4f8"), nightBG)
 	colDropOverlay   = s.LightDark(s.RGBA(255, 255, 255, 0.92), s.RGBA(27, 32, 39, 0.88))
 	colShadow        = s.LightDark(s.RGBA(15, 23, 42, 0.06), s.RGBA(7, 12, 18, 0.32))
 	colShadowLG      = s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(7, 12, 18, 0.44))
@@ -157,21 +157,21 @@ func applyTheme(c *ui.Context, appTheme string) {
 	}
 	// 亮色
 	light.Dark = false
-	light.Background = s.Hex("#eef1f6")
+	light.Background = s.Hex("#f1f4f8")
 	light.Surface = s.Hex("#ffffff")
 	light.SurfaceHover = s.Hex("#f1f5f9")
 	light.SurfacePressed = s.Hex("#e2e8f0")
 	light.Border = s.RGBA(15, 23, 42, 0.09)
 	light.BorderStrong = s.RGBA(15, 23, 42, 0.18)
 	light.Text = s.Hex("#1e293b")
-	light.TextMuted = s.Hex("#64748b")
-	light.Accent = s.Hex("#22c55e")
-	light.AccentHover = s.Hex("#16a34a")
-	light.AccentPressed = s.Hex("#16a34a")
+	light.TextMuted = s.Hex("#596c82")
+	light.Accent = s.Hex("#158441")
+	light.AccentHover = s.Hex("#126e3b")
+	light.AccentPressed = s.Hex("#126e3b")
 	light.AccentText = s.Hex("#ffffff")
 	light.Selection = s.RGBA(34, 197, 94, 0.25)
 	light.Focus = s.RGBA(34, 197, 94, 0.55)
-	light.Success = s.Hex("#22c55e")
+	light.Success = s.Hex("#158441")
 	light.Warning = s.Hex("#d97706")
 	light.Danger = s.Hex("#dc2626")
 	light.Scrollbar = s.RGBA(0, 0, 0, 0.3)
@@ -207,22 +207,22 @@ func applyTheme(c *ui.Context, appTheme string) {
 	}
 }
 
-// 选中标签使用实心主色，前景随主题切换。
+// 选中标签使用浅色底和主题色描边。
 func tabButton(selected *ui.Signal[string], id, title string, closable bool, iconSVG string, onSelect, onClose func()) ui.Element {
 	isActive := func() bool { return selected.Get() == id }
 	return ui.Row().Style(s.Of(s.Height(30), s.Padding(0, 10), s.Gap(6), s.Radius(7),
 		s.BorderWidth(1), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Shrink(0),
 		s.Dynamic(func() s.Attr {
 			if isActive() {
-				return s.Of(s.Background(colAccent), s.BorderColor(colAccent))
+				return s.Of(s.Background(colAccentSoft), s.BorderColor(buttonColors[btnSuccess].border))
 			}
-			return s.Of(s.Background(s.Transparent), s.BorderColor(s.Transparent))
+			return s.Of(s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(colMuted)))
 		}))).OnClick(onSelect).Children(func() {
 		if iconSVG != "" {
 			ui.Icon(svgByName(iconSVG)).Style(s.Of(s.Width(14), s.Height(14), s.FontSize(14),
 				s.Dynamic(func() s.Attr {
 					if isActive() {
-						return s.TextColor(colAccentWhite)
+						return s.TextColor(colAccentHover)
 					}
 					return s.TextColor(colTextMuted)
 				})))
@@ -230,21 +230,15 @@ func tabButton(selected *ui.Signal[string], id, title string, closable bool, ico
 		ui.Text(title).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.MaxWidth(160), s.NoWrap(true),
 			s.Dynamic(func() s.Attr {
 				if isActive() {
-					return s.Of(s.FontWeight(s.Semibold), s.TextColor(colAccentWhite))
+					return s.Of(s.FontWeight(s.Semibold), s.TextColor(colAccentHover))
 				}
 				return s.TextColor(colTextMuted)
 			})))
 		if closable {
-			ui.Box().Style(s.Of(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
-				s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+			ui.Box().Style(s.Of(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOverlaySubtle)))).OnClick(onClose).Children(func() {
+				ui.Icon(iconCloseSVG).Style(s.Of(s.Width(13), s.Height(13), s.FontSize(13), s.Dynamic(func() s.Attr {
 					if isActive() {
-						return s.Background(colAccentWhite.Alpha(0.2))
-					}
-					return s.Background(s.Transparent)
-				}))).OnClick(onClose).Children(func() {
-				ui.Text("×").Style(s.Of(s.FontSize(12), s.Dynamic(func() s.Attr {
-					if isActive() {
-						return s.TextColor(colAccentWhite)
+						return s.TextColor(colAccentHover)
 					}
 					return s.TextColor(colTextMuted)
 				})))
@@ -360,7 +354,7 @@ func toolButton(label string, onClick func()) ui.Element {
 	return actionButton(label, btnDefault, btnToolbar, onClick)
 }
 
-// primaryToolButton 主色按钮（#22c55e 实心白字）。
+// primaryToolButton 主色按钮（#158441 实心白字）。
 func primaryToolButton(label string, onClick func()) ui.Element {
 	return actionButton(label, btnPrimary, btnRegular, onClick)
 }

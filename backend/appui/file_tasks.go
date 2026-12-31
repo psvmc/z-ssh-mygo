@@ -1,6 +1,8 @@
 package appui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -9,34 +11,47 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
+	"z-ssh-mygo/backend/internal/terminal"
 )
 
 type taskProgress struct {
-	processed, failed int
-	current           string
+	processed, failed         int
+	current                   string
+	written, totalBytes, rate int64
+	nested                    bool
 }
 
 type fileTask struct {
-	name     string
-	total    int
-	progress *ui.Signal[taskProgress]
-	finished *ui.Signal[bool]
-	failures []string
-	stop     atomic.Bool
+	name              string
+	total             int
+	progress          *ui.Signal[taskProgress]
+	finished          *ui.Signal[bool]
+	failures          []string
+	stop              atomic.Bool
+	cancel            atomic.Bool
+	retry, openFolder func()
 }
 
 type fileTaskItem struct {
 	path string
-	run  func() error
+	run  func(string, terminal.TransferProgress) error
 }
 
 // 在后台准备任务列表，避免扫描大文件夹时阻塞主窗口。
 func (t *TerminalTab) startTask(a *App, name string, prepare func() []fileTaskItem) {
+	sid := t.SessionID
 	task := &fileTask{name: name, progress: ui.NewSignal(taskProgress{}), finished: ui.NewSignal(false)}
 	t.Tasks.Set(append([]*fileTask{task}, t.Tasks.Peek()...))
 	t.TaskOpen.Set(true)
 	go func() {
 		items := prepare()
+		var failedItems []fileTaskItem
+		var dir string
+		var dirErr error
+		if name == "下载" {
+			dir, dirErr = terminal.NewDownloadBatch()
+		}
 		a.schedule(func() { task.total = len(items) })
 		processed := 0
 		var failures []string
@@ -45,19 +60,75 @@ func (t *TerminalTab) startTask(a *App, name string, prepare func() []fileTaskIt
 				break
 			}
 			p := taskProgress{processed: processed, failed: len(failures), current: item.path}
-			a.schedule(func() { task.progress.Set(p) })
-			if err := item.run(); err != nil {
+			initial := p
+			a.schedule(func() { task.progress.Set(initial) })
+			last := time.Now()
+			var prev int64
+			report := func(name string, written, total int64) error {
+				if task.cancel.Load() {
+					return context.Canceled
+				}
+				now := time.Now()
+				if name != p.current {
+					p.nested = name != item.path
+					p.current = name
+					prev = 0
+					last = now
+					p.rate = 0
+				}
+				elapsed := now.Sub(last)
+				if elapsed < 250*time.Millisecond {
+					return nil
+				}
+				p.written, p.totalBytes = written, total
+				p.rate = int64(float64(written-prev) / elapsed.Seconds())
+				prev, last = written, now
+				snapshot := p
+				a.schedule(func() { task.progress.Set(snapshot) })
+				return nil
+			}
+			err := dirErr
+			if err == nil {
+				err = item.run(dir, report)
+			}
+			if errors.Is(err, context.Canceled) {
+				break
+			}
+			if err != nil {
+				failedItems = append(failedItems, item)
 				failures = append(failures, item.path+"  "+err.Error())
 			}
 			processed++
 		}
 		a.schedule(func() {
 			task.failures = failures
+			if dir != "" && dirErr == nil {
+				task.openFolder = func() {
+					go func() { a.postError(a.Client.Post("/api/system/open-path", map[string]string{"path": dir}, nil)) }()
+				}
+			}
+			if len(failedItems) > 0 {
+				task.retry = func() {
+					if t.SessionID != sid {
+						toast("连接已变更，请重新选择文件")
+						return
+					}
+					t.startTask(a, name, func() []fileTaskItem { return failedItems })
+				}
+			}
 			task.progress.Set(taskProgress{processed: processed, failed: len(failures)})
 			task.finished.Set(true)
 			t.refreshFiles(a)
 		})
 	}()
+}
+
+func (p taskProgress) fraction(finished bool) float64 {
+	completed := float64(p.processed)
+	if !finished && !p.nested && p.totalBytes > 0 && p.written > 0 {
+		return completed + min(0.99, float64(p.written)/float64(p.totalBytes))
+	}
+	return completed
 }
 
 func (task *fileTask) state(p taskProgress, finished bool) (string, buttonKind) {
@@ -98,17 +169,20 @@ func taskCard(task *fileTask) {
 				dlgTag(label, palette.text, palette.fill)
 				ui.Spacer()
 				if task.total > 0 {
-					ui.Text(fmt.Sprintf("%d%%", 100*p.processed/task.total)).Style(s.FontWeight(s.Semibold), s.TextColor(colText), s.FontSize(14))
+					ui.Text(fmt.Sprintf("%d%%", int(100*p.fraction(finished)/float64(task.total)))).Style(s.FontWeight(s.Semibold), s.TextColor(colText), s.FontSize(14))
 				}
 				if !finished {
 					ui.Spinner().Label("任务处理中").Style(s.TextColor(palette.text))
+					if !requested {
+						listButton("取消传输", btnDanger, func() { task.cancel.Store(true); task.stop.Store(true); stopping.Set(true) }).Tooltip("停止当前文件和后续任务")
+					}
 					if !requested && p.processed+1 < task.total {
 						listButton("停止后续任务", btnWarning, func() { task.stop.Store(true); stopping.Set(true) }).Tooltip("当前项完成后停止")
 					}
 				}
 			})
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Background(colBorder), s.Overflow(s.Clip))).Children(func() {
-				segment := func(n int, color s.Color) {
+				segment := func(n float64, color s.Color) {
 					if n > 0 {
 						ui.Box().Style(s.Of(s.Width(s.Percent(100*float32(n)/float32(task.total))), s.Height(6), s.Background(color)))
 					}
@@ -117,10 +191,18 @@ func taskCard(task *fileTask) {
 				if finished {
 					color = colAccent
 				}
-				segment(p.processed-p.failed, color)
-				segment(p.failed, colDangerText)
+				segment(p.fraction(finished)-float64(p.failed), color)
+				segment(float64(p.failed), colDangerText)
 			})
 			if !finished {
+				if p.totalBytes > 0 {
+					info := "当前文件  " + formatUpdateBytes(p.written) + " / " + formatUpdateBytes(p.totalBytes)
+					if p.rate > 0 {
+						seconds := (max(0, p.totalBytes-p.written) + p.rate - 1) / p.rate
+						info += "    " + formatUpdateBytes(p.rate) + "/s    预计剩余 " + (time.Duration(seconds) * time.Second).String()
+					}
+					ui.Text(info).Style(subtleSt)
+				}
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 					if task.total > 0 {
 						ui.Text(fmt.Sprintf("已处理 %d / %d 项", p.processed, task.total)).Style(subtleSt, s.Shrink(0))
@@ -150,6 +232,16 @@ func taskCard(task *fileTask) {
 					listButton(title, btnDanger, func() { expanded.Set(!expanded.Peek()) })
 				}
 			})
+			if task.retry != nil || task.openFolder != nil {
+				ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+					if task.retry != nil {
+						listButton("重试失败项", btnInfo, task.retry)
+					}
+					if task.openFolder != nil {
+						listButton("打开下载目录", btnDefault, task.openFolder)
+					}
+				})
+			}
 			if p.failed > 0 && expanded.Get() {
 				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(10), s.Background(colDangerSoft), s.Radius(7))).Children(func() {
 					for _, message := range task.failures {
@@ -337,10 +429,12 @@ func (t *TerminalTab) batchDialog(a *App, id string, panel ui.Element) {
 			confirmDialog(ui.NewSignal(true), "确认下载", summary+"\n文件保存到下载目录下的「年月日-时分秒」子目录；文件夹将按原目录结构下载。", "下载", func() {
 				t.dialogOpen.Set("")
 				t.startTask(a, "下载", func() []fileTaskItem {
+
 					entries := make([]fileTaskItem, 0, len(paths))
 					for _, path := range paths {
-						entries = append(entries, fileTaskItem{path: path, run: func() error {
-							return a.Client.Get(withQuery("/api/ssh/download", map[string]string{"session_id": sid, "path": path, "open_folder": "0"}), nil)
+						entries = append(entries, fileTaskItem{path: path, run: func(dir string, progress terminal.TransferProgress) error {
+							_, err := a.SSH.DownloadInBatch(sid, path, dir, progress)
+							return err
 						}})
 					}
 					return entries

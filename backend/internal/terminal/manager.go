@@ -108,6 +108,7 @@ func (s *Session) setWebSocket(conn MessageWriter) {
 
 // Manager SSH 连接管理器
 type Manager struct {
+	ConfirmHost  func(address, previous, current string) bool
 	sessions     map[string]*Session
 	mu           sync.RWMutex
 	composeCache map[string]composeCacheEntry
@@ -178,7 +179,7 @@ func (m *Manager) createSession(sessionID string, srv models.Server) (*Session, 
 	config := &ssh.ClientConfig{
 		User:            srv.Username,
 		Auth:            authMethods,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		HostKeyCallback: m.checkHostKey,
 		Timeout:         10 * time.Second,
 	}
 

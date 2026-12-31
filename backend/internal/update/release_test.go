@@ -318,3 +318,26 @@ func TestDownloadFileProgress(t *testing.T) {
 		t.Fatalf("partial file not removed: %v", err)
 	}
 }
+
+func TestVerifyPackage(t *testing.T) {
+	manifest := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  app.exe\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, manifest) }))
+	defer srv.Close()
+	rel := releaseInfo{Assets: []releaseAsset{{Name: "SHA256SUMS.txt", BrowserDownloadURL: srv.URL}}}
+	p := filepath.Join(t.TempDir(), "app.exe")
+	if err := os.WriteFile(p, []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPackage(rel, "app.exe", p); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPackage(rel, "other.exe", p); err == nil {
+		t.Fatal("accepted absent file")
+	}
+	if err := os.WriteFile(p, []byte("abd"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPackage(rel, "app.exe", p); err == nil {
+		t.Fatal("accepted changed bytes")
+	}
+}

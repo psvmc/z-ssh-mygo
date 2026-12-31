@@ -8,6 +8,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"os"
+	"z-ssh-mygo/backend/internal/database"
 	"z-ssh-mygo/backend/internal/models"
 )
 
@@ -227,6 +229,18 @@ func preferencesDialog(a *App, m *prefsModel) {
 							prefsHint("开启后左侧分组树下显示各分组内的服务器，双击服务器可快速连接。")
 						})
 						ui.Switch(showGroups, "").Style(s.Shrink(0))
+					})
+				})
+				prefsCard("配置备份", "编辑或删除服务器和分组、保存偏好设置、导入配置前自动备份。最近 10 份保存在本机，包含密码和私钥。", func() {
+					dlgDefaultButton("打开备份目录", func() {
+						go func() {
+							dir := database.BackupDir()
+							if err := os.MkdirAll(dir, 0700); err != nil {
+								a.postError(err)
+								return
+							}
+							a.postError(a.Client.Post("/api/system/open-path", map[string]string{"path": dir}, nil))
+						}()
 					})
 				})
 				// 软件更新

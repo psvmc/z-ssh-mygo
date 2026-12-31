@@ -15,6 +15,7 @@ echo __LVS__
 lvs --noheadings --separator '|' -o lv_path,vg_name,lv_name,lv_size 2>/dev/null`
 
 type DiskPartitionNode struct {
+	Usage      *DiskStats          `json:"usage,omitempty"`
 	ID         string              `json:"id"`
 	Kind       string              `json:"kind"`
 	Name       string              `json:"name"`
@@ -97,7 +98,28 @@ func (m *Manager) GetDiskPartitionTree(sessionID string) ([]DiskPartitionNode, e
 		result = []DiskPartitionNode{}
 	}
 	fillTreeMountDetails(result, mountMap, parseFstabPaths(aux.fstab))
+	attachDiskUsage(result, getDiskStats(sess))
 	return result, nil
+}
+
+func attachDiskUsage(nodes []DiskPartitionNode, stats []DiskStats) {
+	byMount := make(map[string]*DiskStats)
+	for i := range stats {
+		if stats[i].SizeMB > 0 {
+			byMount[stats[i].MountedOn] = &stats[i]
+		}
+	}
+	var visit func([]DiskPartitionNode)
+	visit = func(list []DiskPartitionNode) {
+		for i := range list {
+			n := &list[i]
+			if n.Mounted && n.MountPoint != "" {
+				n.Usage = byMount[n.MountPoint]
+			}
+			visit(n.Children)
+		}
+	}
+	visit(nodes)
 }
 
 func fillTreeMountDetails(nodes []DiskPartitionNode, mounts map[string]mountEntry, fstab map[string]bool) {

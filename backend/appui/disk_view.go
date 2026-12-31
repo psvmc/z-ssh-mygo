@@ -191,6 +191,10 @@ func diskViewContent(items *ui.Signal[[]partitionNode], loading *ui.Signal[bool]
 	modalDialog(detail, "详情", 540, func() {
 		d := selected
 		ui.Text(d.Name + " · " + diskKindLabel(d.Kind)).Style(titleSt)
+		if u := d.Usage; u != nil {
+			ui.Text(fmt.Sprintf("文件系统容量 %s    已用 %s    可用 %s    使用率 %.0f%%", formatUpdateBytes(u.SizeMB<<20), formatUpdateBytes(u.UsedMB<<20), formatUpdateBytes(u.AvailMB<<20), u.UsagePercent)).Style(subtleSt)
+			diskUsageBar(u.UsagePercent)
+		}
 		for _, pair := range [][2]string{{"设备路径", d.Path}, {"容量", d.Size}, {"上级设备", d.Parent}, {"文件系统", d.FSType}, {"挂载点", d.MountPoint}, {"挂载来源", d.MountFrom}, {"挂载参数", d.MountOpts}, {"卷组", d.VGName}, {"逻辑卷", d.LVName}} {
 			if pair[1] == "" || pair[1] == "-" {
 				continue
@@ -271,7 +275,23 @@ func diskLine(r *diskRow, toggle func(diskRow), show func(partitionNode)) {
 		})
 		cell("类型", 58, 0, func() { ui.Text(diskKindLabel(n.Kind)).Style(subtleSt) })
 		cell("设备路径", 118, 1.85, func() { toolCell(n.Path) })
-		cell("容量", 65, 0, func() { toolCell(n.Size) })
+		cell("容量 / 使用率", 92, 0, func() {
+			u := n.Usage
+			if u == nil {
+				toolCell(n.Size)
+				return
+			}
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Tooltip(fmt.Sprintf("已用 %s · 可用 %s", formatUpdateBytes(u.UsedMB<<20), formatUpdateBytes(u.AvailMB<<20))).Children(func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center))).Children(func() {
+					if n.Size != "" {
+						toolCell(n.Size)
+					}
+					ui.Spacer()
+					ui.Textf("%.0f%%", u.UsagePercent).Style(subtleSt)
+				})
+				diskUsageBar(u.UsagePercent)
+			})
+		})
 		cell("文件系统 / 挂载", 114, 1.55, func() {
 			if n.Mounted {
 				ui.Column().Style(s.Of(s.MinWidth(0), s.Gap(1))).Children(func() {
@@ -299,6 +319,16 @@ func diskLine(r *diskRow, toggle func(diskRow), show func(partitionNode)) {
 			diskGlyph("复制路径", iconCopySVG, func() { ui.Current().WriteClipboard(n.Path); toast("已复制") })
 		})
 	})
+}
+
+func diskUsageBar(percent float64) {
+	color := colAccent
+	if percent >= 90 {
+		color = colDangerText
+	} else if percent >= 80 {
+		color = colWarningText
+	}
+	ui.ProgressBar(func() float64 { return min(1, max(0, percent/100)) }).Style(s.Of(s.Width(s.Fill), s.Height(5), s.Radius(3), s.Background(colBorder), s.TextColor(color)))
 }
 
 func diskGlyph(label string, svg *ui.SVG, click func()) {

@@ -2,11 +2,13 @@ package appui
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"z-ssh-mygo/backend/internal/terminal"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -222,7 +224,7 @@ func uploadItems(app *App, sid, dir string, paths []string) []fileTaskItem {
 		}
 		root, absErr := filepath.Abs(local)
 		if absErr != nil || filepath.Dir(root) == root {
-			items = append(items, fileTaskItem{path: local, run: func() error {
+			items = append(items, fileTaskItem{path: local, run: func(_ string, progress terminal.TransferProgress) error {
 				if absErr != nil {
 					return absErr
 				}
@@ -237,7 +239,7 @@ func uploadItems(app *App, sid, dir string, paths []string) []fileTaskItem {
 		}
 		err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
-				items = append(items, fileTaskItem{path: file, run: func() error { return walkErr }})
+				items = append(items, fileTaskItem{path: file, run: func(_ string, progress terminal.TransferProgress) error { return walkErr }})
 				return nil
 			}
 			rel, err := filepath.Rel(root, file)
@@ -247,7 +249,7 @@ func uploadItems(app *App, sid, dir string, paths []string) []fileTaskItem {
 			remoteDir := dir
 			if entry.IsDir() {
 				dst := path.Join(target, filepath.ToSlash(rel))
-				items = append(items, fileTaskItem{path: file, run: func() error {
+				items = append(items, fileTaskItem{path: file, run: func(_ string, progress terminal.TransferProgress) error {
 					sess, err := app.SSH.GetSession(sid)
 					if err != nil {
 						return err
@@ -259,7 +261,7 @@ func uploadItems(app *App, sid, dir string, paths []string) []fileTaskItem {
 			if rel != "." {
 				remoteDir = path.Dir(path.Join(target, filepath.ToSlash(rel)))
 			}
-			items = append(items, fileTaskItem{path: file, run: func() error {
+			items = append(items, fileTaskItem{path: file, run: func(_ string, progress terminal.TransferProgress) error {
 				if !entry.Type().IsRegular() {
 					return fmt.Errorf("不支持上传符号链接或特殊文件")
 				}
@@ -268,13 +270,37 @@ func uploadItems(app *App, sid, dir string, paths []string) []fileTaskItem {
 					return err
 				}
 				defer f.Close()
-				return app.SSH.UploadFile(sid, remoteDir, entry.Name(), f, "")
+				stat, err := f.Stat()
+				if err != nil {
+					return err
+				}
+				reader := &uploadReader{Reader: f, name: file, total: stat.Size(), progress: progress}
+				return app.SSH.UploadFile(sid, remoteDir, entry.Name(), reader, "")
 			}})
 			return nil
 		})
 		if err != nil {
-			items = append(items, fileTaskItem{path: root, run: func() error { return err }})
+			items = append(items, fileTaskItem{path: root, run: func(_ string, progress terminal.TransferProgress) error { return err }})
 		}
 	}
 	return items
+}
+
+type uploadReader struct {
+	io.Reader
+	name        string
+	total, read int64
+	progress    terminal.TransferProgress
+}
+
+func (r *uploadReader) Size() int64 { return r.total }
+func (r *uploadReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	r.read += int64(n)
+	if r.progress != nil {
+		if e := r.progress(r.name, r.read, r.total); e != nil {
+			return 0, e
+		}
+	}
+	return n, err
 }

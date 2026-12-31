@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -207,15 +209,63 @@ func (m *Manager) UploadFile(sessionID, remoteDir, filename string, src io.Reade
 	}
 
 	remotePath := path.Join(targetDir, filename)
-	dst, err := sess.SFTP.Create(remotePath)
-	if err != nil {
-		return fmt.Errorf("创建远程文件失败: %w", err)
-	}
-	defer dst.Close()
+	return uploadAtomic(sess.SFTP, remotePath, src)
+}
 
-	if _, err := copySFTP(dst, src); err != nil {
+func uploadAtomic(c *sftp.Client, remotePath string, src io.Reader) error {
+	old, err := c.Lstat(remotePath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if old != nil {
+		if !old.Mode().IsRegular() {
+			return fmt.Errorf("不能覆盖目录、符号链接或特殊文件")
+		}
+		if _, ok := c.HasExtension("posix-rename@openssh.com"); !ok {
+			return fmt.Errorf("服务器不支持安全替换，请先重命名原文件")
+		}
+	}
+	tmp := path.Join(path.Dir(remotePath), ".zlink-"+rand.Text()+".part")
+	dst, err := c.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
+	if err != nil {
+		return fmt.Errorf("创建远程临时文件失败: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = c.Remove(tmp)
+		}
+	}()
+	if old != nil {
+		if err := dst.Chmod(old.Mode().Perm()); err != nil {
+			dst.Close()
+			return fmt.Errorf("保留文件权限失败: %w", err)
+		}
+	}
+	// SFTP ReadFrom 会把 ErrUnexpectedEOF 当作正常尾包。未知长度的流
+	// 使用标准复制循环保留读取错误，已知长度的上传仍使用并发写入。
+	sized, known := src.(interface{ Size() int64 })
+	var writer io.Writer = dst
+	if !known {
+		writer = struct{ io.Writer }{dst}
+	}
+	written, writeErr := copySFTP(writer, src)
+	closeErr := dst.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
 		return fmt.Errorf("写入远程文件失败: %w", err)
 	}
+	if known && sized.Size() != written {
+		return fmt.Errorf("上传时源文件大小发生变化")
+	}
+	if old != nil {
+		err = c.PosixRename(tmp, remotePath)
+	} else {
+		err = c.Rename(tmp, remotePath)
+	}
+	if err != nil {
+		return fmt.Errorf("提交远程文件失败: %w", err)
+	}
+	committed = true
 	return nil
 }
 
@@ -244,117 +294,121 @@ func (m *Manager) DownloadFile(sessionID, remotePath string) (io.ReadCloser, int
 	return src, info.Size(), nil
 }
 
-func getDownloadBasePath() string {
-	// 年月日-时分秒（避免 Windows 路径非法字符 :）
-	dirName := time.Now().Format("2006-01-02-15-04-05")
-	return filepath.Join(settings.ResolveDownloadRoot(), dirName)
+// NewDownloadBatch 为同一批次的所有文件分配一个独立目录。
+func NewDownloadBatch() (string, error) {
+	root := settings.ResolveDownloadRoot()
+	if err := os.MkdirAll(root, 0755); err != nil {
+		return "", err
+	}
+	return createBatchDir(root, time.Now())
 }
 
-// DownloadToLocal 下载远程文件或目录到本地，返回本地路径
+func createBatchDir(root string, now time.Time) (string, error) {
+	base := filepath.Join(root, now.Format("2006-01-02-15-04-05"))
+	for i := 0; ; i++ {
+		dir := base
+		if i > 0 {
+			dir = fmt.Sprintf("%s-%d", base, i)
+		}
+		if err := os.Mkdir(dir, 0755); err == nil {
+			return dir, nil
+		} else if !os.IsExist(err) {
+			return "", err
+		}
+	}
+}
+
 func (m *Manager) DownloadToLocal(sessionID, remotePath string) (string, error) {
+	dir, err := NewDownloadBatch()
+	if err != nil {
+		return "", err
+	}
+	return m.DownloadInBatch(sessionID, remotePath, dir, nil)
+}
+
+type TransferProgress func(name string, written, total int64) error
+
+func (m *Manager) DownloadInBatch(sessionID, remotePath, dir string, progress TransferProgress) (string, error) {
 	sess, err := m.getSession(sessionID)
 	if err != nil {
 		return "", err
 	}
-
 	remotePath = normalizeRemotePath(remotePath)
 	info, err := sess.SFTP.Stat(remotePath)
 	if err != nil {
-		return "", fmt.Errorf("路径不存在: %s", remotePath)
+		return "", fmt.Errorf("读取远程文件失败: %w", err)
 	}
+	return downloadEntry(sess.SFTP, remotePath, dir, info, progress)
+}
 
-	basePath := getDownloadBasePath()
-	if err := os.MkdirAll(basePath, 0755); err != nil {
-		return "", fmt.Errorf("创建本地目录失败: %w", err)
+func downloadEntry(c *sftp.Client, remote, dir string, info os.FileInfo, progress TransferProgress) (string, error) {
+	if progress != nil {
+		if err := progress(remote, 0, info.Size()); err != nil {
+			return "", err
+		}
 	}
-
+	name := path.Base(remote)
+	if !filepath.IsLocal(name) || name == "." || filepath.Base(name) != name {
+		return "", fmt.Errorf("无效文件名 %q", name)
+	}
+	local := filepath.Join(dir, name)
 	if info.IsDir() {
-		return m.downloadFolderToLocal(sess, remotePath, basePath)
+		if err := os.Mkdir(local, 0755); err != nil {
+			return "", err
+		}
+		entries, err := c.ReadDir(remote)
+		if err != nil {
+			return "", err
+		}
+		for _, entry := range entries {
+			if _, err := downloadEntry(c, path.Join(remote, entry.Name()), local, entry, progress); err != nil {
+				return "", err
+			}
+		}
+		return local, nil
 	}
-	return m.downloadFileToLocal(sess, remotePath, basePath)
-}
-
-func (m *Manager) downloadFileToLocal(sess *Session, remotePath, basePath string) (string, error) {
-	filename := filepath.Base(remotePath)
-	localPath := filepath.Join(basePath, filename)
-
-	src, err := sess.SFTP.Open(remotePath)
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("不支持下载链接或特殊文件 %s", remote)
+	}
+	src, err := c.Open(remote)
 	if err != nil {
-		return "", fmt.Errorf("打开远程文件失败: %w", err)
-	}
-	defer src.Close()
-
-	dst, err := os.Create(localPath)
-	if err != nil {
-		return "", fmt.Errorf("创建本地文件失败: %w", err)
-	}
-	defer dst.Close()
-
-	if _, err := copySFTP(dst, src); err != nil {
-		return "", fmt.Errorf("写入本地文件失败: %w", err)
-	}
-
-	return localPath, nil
-}
-
-func (m *Manager) downloadFolderToLocal(sess *Session, remotePath, basePath string) (string, error) {
-	folderName := filepath.Base(remotePath)
-	if folderName == "." || folderName == string(filepath.Separator) {
-		folderName = filepath.Base(strings.TrimSuffix(remotePath, "/"))
-	}
-	localRoot := filepath.Join(basePath, folderName)
-	if err := os.MkdirAll(localRoot, 0755); err != nil {
-		return "", fmt.Errorf("创建本地目录失败: %w", err)
-	}
-	if err := downloadDirRecursive(sess.SFTP, remotePath, localRoot); err != nil {
 		return "", err
 	}
-	return localRoot, nil
-}
-
-func downloadDirRecursive(sftpClient *sftp.Client, remotePath, localPath string) error {
-	entries, err := sftpClient.ReadDir(remotePath)
-	if err != nil {
-		return fmt.Errorf("读取目录失败: %w", err)
-	}
-
-	for _, entry := range entries {
-		remoteEntryPath := path.Join(remotePath, entry.Name())
-		localEntryPath := filepath.Join(localPath, entry.Name())
-
-		if entry.IsDir() {
-			if err := os.MkdirAll(localEntryPath, 0755); err != nil {
-				return fmt.Errorf("创建本地目录失败: %w", err)
-			}
-			if err := downloadDirRecursive(sftpClient, remoteEntryPath, localEntryPath); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := downloadRemoteFileToPath(sftpClient, remoteEntryPath, localEntryPath); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func downloadRemoteFileToPath(sftpClient *sftp.Client, remotePath, localPath string) error {
-	src, err := sftpClient.Open(remotePath)
-	if err != nil {
-		return fmt.Errorf("打开远程文件失败: %w", err)
-	}
 	defer src.Close()
-
-	dst, err := os.Create(localPath)
+	dst, err := os.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {
-		return fmt.Errorf("创建本地文件失败: %w", err)
+		return "", err
 	}
-	defer dst.Close()
+	var writer io.Writer = dst
+	if progress != nil {
+		writer = &downloadWriter{Writer: dst, progress: progress, name: remote, total: info.Size()}
+	}
+	written, writeErr := copySFTP(writer, src)
+	err = errors.Join(writeErr, dst.Close())
+	if err == nil && written != info.Size() {
+		err = fmt.Errorf("文件大小发生变化，请重新下载")
+	}
+	if err != nil {
+		_ = os.Remove(local)
+		return "", fmt.Errorf("下载 %s 失败: %w", remote, err)
+	}
+	return local, nil
+}
 
-	if _, err := copySFTP(dst, src); err != nil {
-		return fmt.Errorf("写入本地文件失败: %w", err)
+type downloadWriter struct {
+	io.Writer
+	progress       TransferProgress
+	name           string
+	written, total int64
+}
+
+func (w *downloadWriter) Write(b []byte) (int, error) {
+	n, err := w.Writer.Write(b)
+	w.written += int64(n)
+	if e := w.progress(w.name, w.written, w.total); e != nil {
+		return n, e
 	}
-	return nil
+	return n, err
 }
 
 func (s *Session) fetchRemotePWD() (string, error) {

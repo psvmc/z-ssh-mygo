@@ -1,8 +1,10 @@
 package appui
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -115,6 +117,13 @@ func TestLocalSSHReconnect(t *testing.T) {
 	}, 1280, 720)
 	show.Frame()
 	a.openTerminalTab(id, "demo")
+	if !waitText(t, show, "信任并连接", 5*time.Second) {
+		t.Fatal(show.Texts())
+	}
+	if err := show.Click("信任并连接"); err != nil {
+		t.Fatal(err)
+	}
+	show.Frame()
 	tab := a.TerminalTabs.Peek()[0]
 	defer a.closeTerminalTab(tab.ID)
 	waitReady := func() {
@@ -252,6 +261,46 @@ func checkMixedUpload(t *testing.T, a *App, tab *TerminalTab, show *ui.Tester) {
 	r.Close()
 	if err != nil || string(got) != "updated" {
 		t.Fatalf("retry: %q %v", got, err)
+	}
+	// 中断覆盖时保留原文件，随后将多个选中项下载到同一目录。
+	reader, writer := io.Pipe()
+	go func() { _, _ = writer.Write([]byte("partial")); _ = writer.CloseWithError(io.ErrUnexpectedEOF) }()
+	defer reader.Close()
+	if err := a.SSH.UploadFile(tab.SessionID, dest, "index.html", reader, ""); err == nil {
+		t.Fatal("interrupted upload succeeded")
+	}
+	batch := t.TempDir()
+	_, cancelErr := a.SSH.DownloadInBatch(tab.SessionID, path.Join(target, "readme.txt"), batch, func(_ string, n, _ int64) error {
+		if n > 0 {
+			return context.Canceled
+		}
+		return nil
+	})
+	if !errors.Is(cancelErr, context.Canceled) {
+		t.Fatal("cancel download", cancelErr)
+	}
+	if _, err := os.Stat(filepath.Join(batch, "readme.txt")); !os.IsNotExist(err) {
+		t.Fatal("partial download retained")
+	}
+	var bytes int64
+	for _, name := range []string{"readme.txt", "web"} {
+		_, err := a.SSH.DownloadInBatch(tab.SessionID, path.Join(target, name), batch, func(_ string, written, total int64) error {
+			if written == total {
+				bytes += written
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if bytes == 0 {
+		t.Fatal("missing progress")
+	}
+	for rel, want := range map[string]string{"readme.txt": "hello", "web/index.html": "updated"} {
+		if b, err := os.ReadFile(filepath.Join(batch, rel)); err != nil || string(b) != want {
+			t.Fatalf("%s: %q %v", rel, b, err)
+		}
 	}
 	tab.Path.Set(target)
 	tab.listedDir = target

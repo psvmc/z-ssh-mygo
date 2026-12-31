@@ -257,7 +257,7 @@ func getDiskStats(sess *Session) []DiskStats {
 			UsedMB:       used,
 			AvailMB:      avail,
 			UsagePercent: pct,
-			MountedOn:    fields[5],
+			MountedOn:    strings.Join(fields[5:], " "),
 		})
 	}
 	return disks

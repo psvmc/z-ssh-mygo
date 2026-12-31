@@ -77,6 +77,9 @@ func Get() (*Settings, error) {
 }
 
 func Save(s *Settings) error {
+	if err := database.Backup(); err != nil {
+		return err
+	}
 	db := database.DB()
 	tx, err := db.Begin()
 	if err != nil {
@@ -357,6 +360,9 @@ func updateSQLiteSequence(tx *sql.Tx, table string, maxID int64) error {
 }
 
 func ImportConfig(data *ExportData) error {
+	if err := database.Backup(); err != nil {
+		return err
+	}
 	db := database.DB()
 	tx, err := db.Begin()
 	if err != nil {

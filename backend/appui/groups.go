@@ -180,12 +180,12 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 	}
 	collapsed := ui.NewSignal(false)
 	isSelected := func() bool { return a.GroupFilter.Get() == n.ID }
-	row := ui.Row().Style(s.Of(s.Height(34), s.Padding(0, 6, 0, indent), s.Radius(6), s.Gap(6), s.Align(s.Center),
+	row := ui.Row().Style(s.Of(s.Height(36), s.Padding(0, 8, 0, indent), s.Radius(7), s.Gap(6), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if isSelected() {
 				return s.Background(colAccentSoft)
 			}
-			return s.Background(s.Transparent)
+			return s.Of(s.Background(s.Transparent), s.Hover(s.Background(colSidebarHover)))
 		}))).PopoverMenu(func(m *ui.Menu) {
 		styleMenu(m)
 		if n.ID == 0 {
@@ -194,6 +194,10 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 		m.Item("编辑").OnClick(func() { a.openGroupDialog(n.ID) })
 		m.Item("删除").Danger().OnClick(func() { a.deleteGroup(n.ID) })
 	}).OnClick(func() { a.selectGroup(n.ID) }).Children(func() {
+		if depth > 1 {
+			ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(indent-7), s.Top(0), s.Bottom(0), s.Width(1), s.Background(colBorder)))
+		}
+		ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(9), s.Bottom(9), s.Width(3), s.Radius(2), s.Background(colAccent))).Hidden(func() bool { return !isSelected() })
 		slot := s.Of(s.Width(18), s.Height(22), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))
 		// 根节点「全部服务器」固定展开，不显示展开/折叠图标，也不可折叠；
 		// 同时不保留图标占位，避免文件夹图标左侧出现多余留空。
@@ -229,7 +233,7 @@ func groupNodeView(a *App, n *groupNode, depth int) {
 		ui.Text(n.Name).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 			s.Dynamic(func() s.Attr {
 				if isSelected() {
-					return s.Of(s.TextColor(colAccentHover), s.FontWeight(s.Medium))
+					return s.Of(s.TextColor(colAccentHover), s.FontWeight(s.Semibold))
 				}
 				return s.TextColor(colText)
 			})))
@@ -282,6 +286,7 @@ func groupServerRow(a *App, srv ServerItem, depth int) {
 }
 
 type layoutPrefs struct {
+	Shortcuts     serverShortcuts
 	FavoriteTools []string `json:",omitempty"`
 	Width         float32
 	GroupID       int64
@@ -350,7 +355,7 @@ func (a *App) applyGroups(list []GroupItem) {
 }
 
 func (a *App) saveLayout() {
-	data, _ := json.Marshal(layoutPrefs{Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(), GroupPath: a.selectedGroupPath, FavoriteTools: a.favoriteTools.Peek()})
+	data, _ := json.Marshal(layoutPrefs{Shortcuts: a.shortcuts.Peek(), Width: a.Sidebar.Peek(), GroupID: a.GroupFilter.Peek(), GroupPath: a.selectedGroupPath, FavoriteTools: a.favoriteTools.Peek()})
 	if err := os.WriteFile(filepath.Join(database.DataDir(), "mygo-layout.json"), data, 0600); err != nil {
 		toastError(err)
 	}

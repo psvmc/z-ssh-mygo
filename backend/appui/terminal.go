@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/style"
@@ -28,6 +29,9 @@ func (f FileItem) Key() string { return f.Path + "|" + f.Name }
 
 // TerminalTab 一个 SSH 终端标签的完整状态。
 type TerminalTab struct {
+	countdown                 *ui.Signal[int]
+	retryTimer                *time.Timer
+	retryGeneration           int
 	ID                        string
 	ServerID                  int64
 	AuthMethod                *ui.Signal[string]
@@ -66,7 +70,7 @@ type TerminalTab struct {
 }
 
 func newTerminalTab(id string, serverID int64, name, sessionID, home string, closeFn func()) *TerminalTab {
-	return &TerminalTab{
+	return &TerminalTab{countdown: ui.NewSignal(0),
 		ID:         id,
 		ServerID:   serverID,
 		ServerName: name,
@@ -182,6 +186,7 @@ func (t *TerminalTab) refreshFiles(app *App) {
 }
 
 func (t *TerminalTab) close(app *App) {
+	t.cancelRetry()
 	if t.CloseFn != nil {
 		t.CloseFn()
 		t.CloseFn = nil
@@ -253,7 +258,7 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 	if name == "" {
 		name = "SSH 终端"
 	}
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(52), s.Padding(0, 14), s.Gap(8), s.Align(s.Center), s.Background(colSurface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(48), s.Padding(0, 14), s.Gap(8), s.Align(s.Center), s.Background(colSurface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
 		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Grow(1), s.Basis(0), s.MinWidth(0))).Children(func() {
 			icon("monitor", 17, colTextMuted)
 			ui.Text(name).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colText), s.MinWidth(0), s.SingleLine(true))).Tooltip(name)
@@ -271,6 +276,13 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 					ui.Text(statusLabel(status)).Style(s.Of(s.FontSize(12), s.TextColor(fg), s.NoWrap(true)))
 				})
 			})
+			ui.Dynamic(func() {
+				if n := t.countdown.Get(); n > 0 {
+					ui.Textf("%d 秒后重连", n).Style(subtleSt)
+					listButton("取消", btnDefault, t.cancelRetry)
+				}
+			})
+
 			termButton("重连", iconRefreshSVG, btnDefault, func() {
 				a.reconnectTerminal(t)
 			}).Disabled(func() bool { st := t.Status.Get(); return st == "connecting" || st == "reconnecting" })
@@ -652,9 +664,15 @@ func filePanelView(a *App, t *TerminalTab) {
 									}
 								}
 							}).Children(func() {
+								ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(8), s.Bottom(8), s.Width(3), s.Radius(2), s.Background(colAccent))).Hidden(func() bool { return !selected() })
 								remoteFileIcon(f)
 								ui.Text(f.Name).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.Grow(1),
-									s.MinWidth(0), s.TextColor(colText))).Tooltip(f.Name)
+									s.MinWidth(0), s.Dynamic(func() s.Attr {
+										if selected() {
+											return s.Of(s.TextColor(colAccentHover), s.FontWeight(s.Semibold))
+										}
+										return s.TextColor(colText)
+									}))).Tooltip(f.Name)
 								if !f.IsDir {
 									ui.Text(formatSize(f.Size)).Style(s.Of(s.FontSize(12), s.Shrink(0), s.TextColor(colTextMuted)))
 								}
@@ -687,7 +705,7 @@ func filePanelView(a *App, t *TerminalTab) {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(colSidebar),
 			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				fileFooterBtn("进入", iconFolderOpenSVG, btnDefault, t.enterListedDir).Tooltip("在左侧终端进入当前目录")
+				fileFooterBtn("进入", iconFolderOpenSVG, btnSuccess, t.enterListedDir).Tooltip("在左侧终端进入当前目录")
 				fileFooterBtn("批量删除", iconDeleteSVG, btnDanger, func() { t.openFileDialog(a, "batch-delete") })
 				fileFooterBtn("批量下载", iconDownloadSVG, btnDefault, func() { t.dialogOpen.Set("file-batch-download") })
 			})
@@ -868,7 +886,11 @@ func termButton(label string, glyph *ui.SVG, kind buttonKind, click func()) ui.E
 
 func termAction(label string, glyph *ui.SVG, kind buttonKind, count int, click func()) ui.Element {
 	fg := buttonColors[kind].text
-	return ui.ButtonBase().Label(label).Style(buttonStyle(kind, btnToolbar), s.Padding(0, 7), s.Gap(5), s.Shrink(0)).OnClick(click).Children(func() {
+	base := buttonStyle(kind, btnToolbar)
+	if kind == btnDefault {
+		base = s.Of(base, s.BorderColor(s.Transparent), s.Background(s.Transparent), s.Hover(s.Background(colMuted)))
+	}
+	return ui.ButtonBase().Label(label).Style(base, s.Padding(0, 6), s.Gap(5), s.Shrink(0)).OnClick(click).Children(func() {
 		drawerGlyph(glyph, 16, fg)
 		ui.Text(label).Style(s.FontSize(12), s.TextColor(fg), s.SingleLine(true))
 		if count > 0 {

@@ -30,14 +30,14 @@ type buttonPalette struct{ text, fill, border, hover s.Color }
 var buttonColors = [...]buttonPalette{
 	btnDefault: {colText, colSurface, colBorder, colSidebarHover},
 	btnPrimary: {colAccentWhite, colAccent, colAccent, colAccentHover},
-	btnSuccess: {s.LightDark(s.Hex("#15803d"), nightAccentHover), colAccentSoft, s.LightDark(s.RGBA(34, 197, 94, .32), nightAccent.Alpha(.36)), s.LightDark(s.RGBA(34, 197, 94, .21), nightAccent.Alpha(.22))},
+	btnSuccess: {s.LightDark(s.Hex("#116d39"), nightAccentHover), colAccentSoft, s.LightDark(s.RGBA(34, 197, 94, .32), nightAccent.Alpha(.36)), s.LightDark(s.RGBA(34, 197, 94, .21), nightAccent.Alpha(.22))},
 	btnInfo:    {colInfoText, colInfoSoft, colInfoBorder, s.RGBA(59, 130, 246, .2)},
 	btnWarning: {s.LightDark(s.Hex("#a65308"), nightWarning), colWarningSoft, s.LightDark(s.RGBA(217, 119, 6, .32), nightWarning.Alpha(.32)), s.LightDark(s.RGBA(245, 158, 11, .2), nightWarning.Alpha(.2))},
 	btnDanger:  {colDangerText, colDangerSoft, s.LightDark(s.RGBA(239, 68, 68, .3), nightDanger.Alpha(.32)), s.RGBA(239, 68, 68, .18)},
 }
 
 func buttonStyle(kind buttonKind, size buttonSize) s.Attr {
-	height, padding, font, radius := float32(32), float32(14), float32(13), float32(7)
+	height, padding, font, radius := float32(32), float32(14), float32(13), float32(6)
 	switch size {
 	case btnToolbar:
 		height, padding, font = 28, 10, 12

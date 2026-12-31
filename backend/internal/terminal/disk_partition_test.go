@@ -162,3 +162,11 @@ func TestDiskActionShellSyntax(t *testing.T) {
 		})
 	}
 }
+
+func TestMountedUsage(t *testing.T) {
+	nodes := []DiskPartitionNode{{Kind: "disk", Children: []DiskPartitionNode{{Kind: "lv", Mounted: true, MountPoint: "/srv data"}, {Kind: "lv"}}}}
+	attachDiskUsage(nodes, []DiskStats{{MountedOn: "/srv data", SizeMB: 120, UsedMB: 80, AvailMB: 40, UsagePercent: 67}})
+	if nodes[0].Usage != nil || nodes[0].Children[1].Usage != nil || nodes[0].Children[0].Usage == nil || nodes[0].Children[0].Usage.UsedMB != 80 {
+		t.Fatal(nodes)
+	}
+}

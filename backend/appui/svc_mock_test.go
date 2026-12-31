@@ -106,6 +106,13 @@ func TestServiceDialogWithData(t *testing.T) {
 	}, 1280, 720)
 	show.Frame()
 	a.openTerminalTab(id, "demo-svc")
+	if !waitText(t, show, "信任并连接", 5*time.Second) {
+		t.Fatal(show.Texts())
+	}
+	if err := show.Click("信任并连接"); err != nil {
+		t.Fatal(err)
+	}
+	show.Frame()
 	tab := a.TerminalTabs.Peek()[0]
 	defer a.closeTerminalTab(tab.ID)
 
