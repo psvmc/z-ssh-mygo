@@ -107,19 +107,26 @@ jobs:
         run: |
           sha256sum ZLink-* > SHA256SUMS.txt
           assets=(ZLink-* SHA256SUMS.txt)
-          # 用提交记录生成中文更新日志；只写正文，不向上一次发布写入。
-          notes_file="release-notes.md"
-          {
-            echo "## 本次更新"
-            echo
-            prev=$(git describe --tags --abbrev=0 "$RELEASE_TAG^" 2>/dev/null || true)
-            if [ -n "$prev" ]; then
-              git log --no-merges --pretty=format:"- %s" "$prev..$RELEASE_TAG" 2>/dev/null || true
-              echo
-            else
-              echo "- 发布 ZLink $RELEASE_TAG"
+          notes_file="../docs/releases/$RELEASE_TAG.md"
+          if [ ! -s "$notes_file" ]; then
+            # 旧标签可能没有日志文件。重新打包时保留已发布的正文。
+            notes_file="release-notes.md"
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$notes_file" 2>/dev/null || true
+            sed -i '/Full Changelog.*\/compare\//d' "$notes_file"
+            if ! grep -q '[^[:space:]]' "$notes_file"; then
+              {
+                echo "## 本次更新"
+                echo
+                prev=$(git describe --tags --abbrev=0 "$RELEASE_TAG^" 2>/dev/null || true)
+                if [ -n "$prev" ]; then
+                  git log --no-merges --pretty=format:"- %s" "$prev..$RELEASE_TAG"
+                  echo
+                else
+                  echo "- 发布 ZLink $RELEASE_TAG"
+                fi
+              } > "$notes_file"
             fi
-          } > "$notes_file"
+          fi
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes_file"
