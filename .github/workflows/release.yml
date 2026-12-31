@@ -116,8 +116,6 @@ jobs:
             if [ -n "$prev" ]; then
               git log --no-merges --pretty=format:"- %s" "$prev..$RELEASE_TAG" 2>/dev/null || true
               echo
-              echo
-              echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$RELEASE_TAG"
             else
               echo "- 发布 ZLink $RELEASE_TAG"
             fi
