@@ -1,8 +1,7 @@
 package appui
 
 import (
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
+	"encoding/json"
 	"os"
 	"sort"
 	"strconv"
@@ -12,6 +11,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 // moreMenuIcons 服务器列表「更多」下拉菜单的小图标（模板图标跟随文字颜色）。
@@ -192,6 +193,32 @@ func typeTab(a *App, id, label string) {
 // serverTable 参考 ServerTable：列 # / 类型 / 名称(名称+分组) / 地址(主机+端口) / 用户名 / 操作。
 // 行不可选中（去掉整行绿色高亮），仅保留双击连接与操作列按钮。
 func (a *App) serverTable() {
+	copyOpen := ui.NewSignal(false)
+	var target ServerItem
+	dialogWithClose(copyOpen, func(panel ui.Element) {
+		v := target
+		panel.Style(s.Of(dialogSt, s.Width(440), s.MaxWidth(s.Percent(96))))
+		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("复制连接").Style(titleSt) })
+		ui.Column().Style(dialogBodySt).Children(func() {
+			ui.Text(v.Name + " · " + v.Username + "@" + v.Host).Style(h2St)
+			message := "连接 JSON 包含明文密码，可能保留在剪贴板历史中。请仅粘贴到可信位置。"
+			if v.AuthMethod == "key" {
+				message = "将复制连接信息和认证方式，不包含 SSH 私钥。"
+			}
+			ui.Text(message).Style(s.Of(s.Width(s.Fill), s.TextColor(colText)))
+		})
+		formFooter(func() {
+			dlgDefaultButton("取消", func() { copyOpen.Set(false) })
+			dlgPrimaryButton("确认复制", func() {
+				if err := a.copyServerConnection(v.ID); err != nil {
+					toastError(err)
+					return
+				}
+				copyOpen.Set(false)
+				toast("连接 JSON 已复制")
+			})
+		})
+	})
 	cols := []ui.TableColumn{
 		{Title: "#", Width: 52, Align: s.Center},
 		{Title: "类型", Width: 64, Align: s.Center},
@@ -262,6 +289,7 @@ func (a *App) serverTable() {
 				}
 				listButton("编辑", btnInfo, func() { a.openServerDialog(v.ID) })
 				actionMenu("更多", btnList, func(m *ui.Menu) {
+					m.Item("复制连接").OnClick(func() { target = v; copyOpen.Set(true) })
 					m.Item("创建副本").OnClick(func() { a.cloneServer(v.ID) })
 					m.Item("删除").Danger().OnClick(func() { a.deleteServer(v.ID) })
 				})
@@ -272,6 +300,29 @@ func (a *App) serverTable() {
 	}).RowLabel(func(v ServerItem) string { return v.Name + " " + v.Host }).Label("服务器列表")
 	// TableElement.Rows 是每行共用的列表，为其设置底部分割线。
 	tb.Rows.RowStyle(s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)))
+}
+
+func (a *App) copyServerConnection(id int64) error {
+	// 只解码可复制字段，避免将私钥和数据库内部 ID 带到剪贴板。
+	var conn struct {
+		Name       string `json:"name"`
+		Type       string `json:"type"`
+		Host       string `json:"host"`
+		Port       int    `json:"port"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		AuthMethod string `json:"auth_method"`
+		GroupID    int64  `json:"group_id"`
+	}
+	if err := a.Client.Get(withQuery("/api/servers/detail", map[string]string{"id": strconv.FormatInt(id, 10)}), &conn); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(conn, "", "  ")
+	if err != nil {
+		return err
+	}
+	ui.Current().WriteClipboard(string(data))
+	return nil
 }
 
 func (a *App) connectRow(v ServerItem) {

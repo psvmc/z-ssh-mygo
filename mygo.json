@@ -1,7 +1,7 @@
 {
   "name": "ZLink",
   "identifier": "com.zssh.zlink",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "copyright": "© 2026 ZLink",
   "icon": "icons/icon.png",
   "main": "./backend",
