@@ -174,13 +174,19 @@ func healthCheckContent(a *App, sid string, result *ui.Signal[*healthResult], lo
 		}()
 	}
 	confirmTerminate := func(z healthZombie) {
-		parent := fmt.Sprintf("PID %d", z.PPID)
+		parent := "未知进程"
 		if z.ParentName != "" {
-			parent = fmt.Sprintf("PID %d（%s）", z.PPID, z.ParentName)
+			parent = z.ParentName
 		}
-		confirmDialog(ui.NewSignal(true), "结束父进程",
-			"僵尸进程 PID "+strconv.Itoa(z.PID)+" 无法直接结束，需要终止其父进程 "+parent+" 才能回收。\n\n结束父进程可能中断该进程提供的服务，确定继续吗？",
-			"结束父进程", func() { runZombie(z, "terminate") })
+		msg := "僵尸进程无法直接结束，需要终止其父进程 " + parent + " 才能回收。"
+		if z.ParentContainer != "" {
+			msg += "\n所在容器：" + z.ParentContainer
+		} else if z.ParentUnit != "" {
+			msg += "\n所属服务单元：" + z.ParentUnit
+		}
+		msg += "\n\n结束父进程可能中断该进程提供的服务，确定继续吗？"
+		confirmDialogWithGlyph(iconWarningSVG, btnDanger, ui.NewSignal(true), "结束父进程",
+			msg, "结束父进程", func() { runZombie(z, "terminate") })
 	}
 	dlgToolbar(func() {
 		ui.Dynamic(func() {
@@ -271,59 +277,100 @@ func healthZombieDialog(open *ui.Signal[bool], busy *ui.Signal[bool], result *ui
 	run func(healthZombie, string), confirmTerminate func(healthZombie)) {
 	dialogWithClose(open, func(panel ui.Element) {
 		panel.Label("僵尸进程处理")
-		panel.Style(compactPanelStyle(860), s.MaxHeight(s.Percent(86)))
-		ui.Row().Style(dialogHeaderSt).Children(func() {
-			ui.Text("僵尸进程处理").Style(titleSt)
+		panel.Style(workspacePanel(1120, 760))
+		ui.Row().Style(dialogHeaderSt, s.Justify(s.Start), s.Gap(10)).Children(func() {
+			dialogHeaderTitle(iconWarningSVG, btnWarning, "僵尸进程处理")
+			ui.Spacer()
+			ui.Dynamic(func() {
+				if n := len(result.Get().Zombies); n > 0 {
+					dlgTag(fmt.Sprintf("共 %d 个", n), colWarningText, colWarningSoft)
+				}
+			})
 		})
-		ui.Column().Style(dialogBodySt, s.Padding(16)).Children(func() {
+		ui.Column().Style(dialogBodySt, s.Padding(16, 20), s.Gap(12)).Children(func() {
 			zombies := result.Peek().Zombies
 			if len(zombies) == 0 {
 				dlgEmpty("暂无僵尸进程")
 				return
 			}
-			ui.Text("僵尸进程无法直接结束：可先通知父进程回收，必要时再结束父进程。结束父进程可能影响其提供的服务，请谨慎确认。").Style(subtleSt)
+			manual := 0
 			for _, z := range zombies {
-				zombie := z
-				ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(6), s.Radius(8),
-					s.Background(colSidebar), s.BorderWidth(1), s.BorderColor(colBorder))).Children(func() {
-					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-						dlgTag("僵尸", colWarningText, colWarningSoft)
-						ui.Text(fmt.Sprintf("PID %d · %s", zombie.PID, zombie.Name)).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText), s.SingleLine(true), s.MinWidth(0))).Tooltip(zombie.Name)
-						ui.Spacer()
-						dlgDefaultButton("通知回收", func() { run(zombie, "notify") }).Disabled(busy.Get)
-						dlgDangerButton("结束父进程", func() { confirmTerminate(zombie) }).Disabled(busy.Get)
-					})
-					parent := fmt.Sprintf("父进程：PID %d", zombie.PPID)
-					if zombie.PPID <= 1 {
-						parent += "（系统 init，无法处理）"
-					} else if zombie.ParentName != "" {
-						parent += " · " + zombie.ParentName
-						if zombie.ParentArgs != "" {
-							parent += " · " + zombie.ParentArgs
-						}
-					}
-					ui.Text(parent).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true), s.MinWidth(0))).Tooltip(parent)
-					var origin []string
-					if zombie.ParentContainer != "" {
-						origin = append(origin, "容器 "+zombie.ParentContainer)
-					}
-					if zombie.ParentUnit != "" {
-						origin = append(origin, zombie.ParentUnit)
-					}
-					if zombie.ParentExe != "" {
-						origin = append(origin, zombie.ParentExe)
-					}
-					if len(origin) > 0 {
-						line := "来源：" + strings.Join(origin, " · ")
-						ui.Text(line).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.SingleLine(true), s.MinWidth(0))).Tooltip(line)
+				if z.PPID <= 1 {
+					manual++
+				}
+			}
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(10), s.Radius(8),
+				s.Background(colWarningSoft), s.BorderWidth(1), s.BorderColor(buttonColors[btnWarning].border), s.Align(s.Center))).Children(func() {
+				drawerGlyph(iconWarningSVG, 16, colWarningText)
+				ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
+					ui.Text("僵尸进程无法直接结束：优先通知父进程回收，必要时再结束父进程。结束父进程可能影响其提供的服务，请谨慎确认。").Style(s.Of(s.FontSize(12), s.TextColor(buttonColors[btnWarning].text), s.BreakAll(true)))
+					if manual > 0 {
+						ui.Text(fmt.Sprintf("其中 %d 个父进程为系统 init，无法自动回收，请检查容器运行时或考虑重启主机。", manual)).Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.BreakAll(true)))
 					}
 				})
+				ui.Show(busy.Get, func() {
+					ui.Text("处理中…").Style(s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colWarningText), s.Shrink(0)))
+				})
+			})
+			for _, z := range zombies {
+				zombieCard(z, busy, run, confirmTerminate)
 			}
 		})
 		formFooter(func() {
 			ui.Spacer()
 			dlgDefaultButton("关闭", func() { open.Set(false) })
 		})
+	})
+}
+
+func zombieCard(z healthZombie, busy *ui.Signal[bool],
+	run func(healthZombie, string), confirmTerminate func(healthZombie)) {
+	systemParent := z.PPID <= 1
+	disabled := func() bool { return busy.Get() || systemParent }
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(13, 16), s.Gap(10), s.Radius(10),
+		s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder), s.Shrink(0))).Children(func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center),
+			s.BorderWidth(0, 0, .5, 0), s.BorderColor(colBorder), s.Padding(0, 0, 10, 0))).Children(func() {
+			dlgTag("僵尸", colWarningText, colWarningSoft)
+			ui.Text(z.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium),
+				s.TextColor(colText), s.SingleLine(true), s.MinWidth(0), s.Grow(1))).Tooltip(z.Name)
+			dlgDefaultButton("通知回收", func() { run(z, "notify") }).Disabled(disabled).
+				Tooltip("向父进程发送回收信号，风险较低")
+			dlgDangerButton("结束父进程", func() { confirmTerminate(z) }).Disabled(disabled).
+				Tooltip("终止父进程以回收僵尸进程，可能影响其提供的服务")
+		})
+		detail := func(label, value string) {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Start))).Children(func() {
+				ui.Text(label).Style(s.Of(s.Width(56), s.Shrink(0), s.FontSize(12), s.TextColor(colTextMuted)))
+				ui.Text(value).Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(colText), s.BreakAll(true))).Tooltip(value)
+			})
+		}
+		parent := "未知进程"
+		if systemParent {
+			parent = "系统 init（无法处理）"
+		} else if z.ParentName != "" {
+			parent = z.ParentName
+			if z.ParentArgs != "" {
+				parent += " · " + z.ParentArgs
+			}
+		}
+		var origin []string
+		if z.ParentContainer != "" {
+			origin = append(origin, "容器 "+z.ParentContainer)
+		}
+		if z.ParentUnit != "" {
+			origin = append(origin, z.ParentUnit)
+		}
+		if z.ParentExe != "" {
+			origin = append(origin, z.ParentExe)
+		}
+		detail("父进程", parent)
+		if len(origin) > 0 {
+			detail("来源", strings.Join(origin, " · "))
+		}
+		if systemParent {
+			ui.Text("该僵尸进程由系统 init 托管，无法自动回收；请检查容器运行时或重启主机。").Style(s.Of(s.FontSize(12), s.TextColor(colTextMuted), s.BreakAll(true)))
+		}
 	})
 }
 

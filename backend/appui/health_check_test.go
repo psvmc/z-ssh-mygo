@@ -25,7 +25,7 @@ func TestHealthCheckContent(t *testing.T) {
 			{Group: "资源使用", Title: "CPU 使用率", Status: "ok", Value: "12.5%", Detail: "共 4 核 · 最高：java 3.1%"},
 			{Group: "资源使用", Title: "Swap 使用", Status: "ok", Value: "9.8%", Detail: "已用 100 MB / 总计 1.0 GB"},
 			{Group: "服务与进程", Title: "失败服务", Status: "warn", Value: "1 个", Detail: "nginx.service", Advice: "在服务管理中查看并重启失败的服务"},
-			{Group: "服务与进程", Title: "僵尸进程", Status: "warn", Value: "1 个", Detail: "PID 4321（父 PID 1234，bash）", Advice: "终止或重启对应的父进程可回收僵尸进程"},
+			{Group: "服务与进程", Title: "僵尸进程", Status: "warn", Value: "1 个", Advice: "终止或重启对应的父进程可回收僵尸进程"},
 			{Group: "系统配置", Title: "防火墙状态", Status: "danger", Value: "未检测到启用的防火墙", Advice: "确认主机防火墙或云安全组策略"},
 		},
 		Zombies: []healthZombie{{
@@ -73,7 +73,7 @@ func TestHealthCheckContent(t *testing.T) {
 		t.Fatal("zombie handle button missing:", err, tt.Texts())
 	}
 	tt.Frame()
-	for _, want := range []string{"僵尸进程处理", "PID 4321 · bash", "父进程：PID 1234 · node · node server.js", "来源：容器 java-app · docker-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.scope · /usr/bin/java", "通知回收", "结束父进程", "关闭"} {
+	for _, want := range []string{"僵尸进程处理", "共 1 个", "bash", "node · node server.js", "容器 java-app · docker-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.scope · /usr/bin/java", "通知回收", "结束父进程", "关闭"} {
 		if !tt.HasExactText(want) {
 			t.Fatalf("zombie dialog missing %q: %v", want, tt.Texts())
 		}

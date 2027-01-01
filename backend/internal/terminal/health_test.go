@@ -181,7 +181,7 @@ func TestEvaluateHealth(t *testing.T) {
 	if got := healthItem(t, res, "失败服务"); got.Status != "warn" || !strings.Contains(got.Detail, "nginx.service") {
 		t.Fatalf("unexpected service item: %+v", got)
 	}
-	if got := healthItem(t, res, "僵尸进程"); got.Status != "warn" || !strings.Contains(got.Detail, "PID 4321") || !strings.Contains(got.Detail, "父 PID 1234") || !strings.Contains(got.Detail, "bash") {
+	if got := healthItem(t, res, "僵尸进程"); got.Status != "warn" || got.Detail != "" {
 		t.Fatalf("unexpected zombie item: %+v", got)
 	}
 	if len(res.Zombies) != 1 || res.Zombies[0].PID != 4321 || res.Zombies[0].PPID != 1234 || res.Zombies[0].Name != "bash" {

@@ -345,9 +345,9 @@ func (m *Manager) HandleZombieProcess(sessionID string, zombiePID, parentPID int
 	var sig, msg string
 	switch action {
 	case "notify":
-		sig, msg = "CHLD", fmt.Sprintf("已通知父进程 PID %d 回收僵尸进程", parentPID)
+		sig, msg = "CHLD", "已通知父进程回收僵尸进程"
 	case "terminate":
-		sig, msg = "TERM", fmt.Sprintf("已结束父进程 PID %d", parentPID)
+		sig, msg = "TERM", "已结束父进程，可回收僵尸进程"
 	default:
 		return "", fmt.Errorf("不支持的处理动作")
 	}
@@ -590,20 +590,9 @@ func evaluateHealth(host SystemInfo, cpu CPUStats, topCPU []ProcessStats, cpuOK 
 	if !zombiesOK {
 		add(HealthCheckItem{Group: serviceGroup, Title: "僵尸进程", Status: "info", Value: "无法读取", Detail: "未读取到进程状态"})
 	} else if len(zombies) > 0 {
-		shown := zombies
-		more := ""
-		if len(shown) > 5 {
-			shown = shown[:5]
-			more = fmt.Sprintf(" 等 %d 个", len(zombies))
-		}
-		parts := make([]string, 0, len(shown))
-		for _, z := range shown {
-			parts = append(parts, fmt.Sprintf("PID %d（父 PID %d，%s）", z.pid, z.ppid, z.name))
-		}
 		add(HealthCheckItem{Group: serviceGroup, Title: "僵尸进程", Status: "warn",
 			Value:  fmt.Sprintf("%d 个", len(zombies)),
-			Detail: strings.Join(parts, "、") + more,
-			Advice: "终止或重启对应的父进程可回收僵尸进程，也可在终端执行 ps -eo pid,ppid,stat,comm,args | awk '$3 ~ /^Z/'"})
+			Advice: "终止或重启对应的父进程可回收僵尸进程"})
 	} else {
 		add(HealthCheckItem{Group: serviceGroup, Title: "僵尸进程", Status: "ok", Value: "0 个"})
 	}
