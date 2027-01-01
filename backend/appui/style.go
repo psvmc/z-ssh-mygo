@@ -231,22 +231,24 @@ func tabButton(selected *ui.Signal[string], id, title string, closable bool, ico
 					return s.TextColor(colTextMuted)
 				})))
 		}
-		ui.Text(title).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.MaxWidth(160), s.NoWrap(true),
-			s.Dynamic(func() s.Attr {
-				if isActive() {
-					return s.Of(s.FontWeight(s.Semibold), s.TextColor(colAccentHover))
-				}
-				return s.TextColor(colTextMuted)
-			})))
-		if closable {
-			ui.Box().Style(s.Of(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOverlaySubtle)))).OnClick(onClose).Children(func() {
-				ui.Icon(iconCloseSVG).Style(s.Of(s.Width(13), s.Height(13), s.FontSize(13), s.Dynamic(func() s.Attr {
+		tabTitle := func() {
+			ui.Text(title).Tooltip(title).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.MaxWidth(160), s.MinWidth(0),
+				s.Dynamic(func() s.Attr {
 					if isActive() {
-						return s.TextColor(colAccentHover)
+						return s.Of(s.FontWeight(s.Semibold), s.TextColor(colAccentHover))
 					}
 					return s.TextColor(colTextMuted)
 				})))
+		}
+		if closable {
+			ui.Row().Style(s.Of(s.Gap(4), s.Align(s.Center), s.MinWidth(0))).Children(func() {
+				tabTitle()
+				ui.Box().Label("关闭 " + title).Tooltip("关闭").Style(s.Of(s.Width(16), s.Height(16), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(colDangerSoft)), s.Pressed(s.Background(colDangerHover)))).OnClick(onClose).Children(func() {
+					ui.Icon(iconCloseSVG).Style(s.Of(s.Width(13), s.Height(13), s.FontSize(13), s.TextColor(colDangerText)))
+				})
 			})
+		} else {
+			tabTitle()
 		}
 	})
 }
@@ -408,11 +410,23 @@ func dialogs90(open *ui.Signal[bool], title string, body func(), actions func())
 
 // confirmDialog 确认对话框（参考 ElMessageBox）。
 func confirmDialog(open *ui.Signal[bool], title, message, okLabel string, onOK func()) {
+	confirmDialogWithGlyph(nil, btnDefault, open, title, message, okLabel, onOK)
+}
+
+// confirmDialogWithGlyph 带入口按钮同款图标的确认对话框。
+func confirmDialogWithGlyph(glyph *ui.SVG, kind buttonKind, open *ui.Signal[bool], title, message, okLabel string, onOK func()) {
 	dialogWithClose(open, func(panel ui.Element) {
 		panel.Role(ui.RoleAlertDialog).Label(title).Style(s.Of(dialogSt, s.Width(420), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(90))))
-		ui.Row().Style(dialogHeaderSt).Children(func() {
-			ui.Text(title).Style(s.Of(titleSt, s.SingleLine(true))).Tooltip(title)
-		})
+		if glyph != nil {
+			ui.Row().Style(dialogHeaderSt, s.Justify(s.Start), s.Gap(10)).Children(func() {
+				dialogHeaderIcon(glyph, kind)
+				ui.Text(title).Style(s.Of(titleSt, s.SingleLine(true))).Tooltip(title)
+			})
+		} else {
+			ui.Row().Style(dialogHeaderSt).Children(func() {
+				ui.Text(title).Style(s.Of(titleSt, s.SingleLine(true))).Tooltip(title)
+			})
+		}
 		ui.Column().Style(dialogBodySt).Children(func() {
 			ui.Text(message).Style(s.Of(s.Width(s.Fill), s.TextColor(colText)))
 		})

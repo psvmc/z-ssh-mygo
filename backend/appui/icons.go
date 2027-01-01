@@ -41,6 +41,8 @@ var (
 
 	iconDeleteSVG = parseIcon(`<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>`)
 
+	iconEraserSVG = parseIcon(`<path d="M5 14.5L14 5.5a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20.5H7.5L5 18a2 2 0 0 1 0-3.5Z"/><path d="M9 10.5l6.5 6.5M11 20.5h8"/>`)
+
 	iconCopySVG = parseIcon(`<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>`)
 
 	iconRefreshSVG = parseIcon(`<path d="M20 12a8 8 0 10-2.6 5.9"/><path d="M20 4v5h-5"/>`)

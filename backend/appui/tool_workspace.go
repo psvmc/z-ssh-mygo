@@ -36,6 +36,8 @@ func toolWorkspace(panel ui.Element, title string, tabs *ui.Signal[int], labels 
 			style = workspacePanel(1180, 724)
 		case "process-manage", "disk-manage", "disk-partition", "nginx-manage":
 			style = workspacePanel(1280, 800)
+		case "health-check":
+			style = workspacePanel(1120, 760)
 		case "monitor", "file-migrate", "cross-server-migrate":
 			style = workspacePanel(1360, 840)
 		}

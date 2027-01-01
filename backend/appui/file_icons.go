@@ -28,7 +28,7 @@ var (
 	remoteImage     = fileSymbol{parseIcon(`<rect x="2" y="3" width="20" height="18" rx="3"/><circle cx="8" cy="9" r="2"/><path d="m3 18 5-5 3 3 5-6 6 7"/>`), s.LightDark(s.Hex("#0d9488"), s.Hex("#82c5bb")), "图片"}
 	remoteCert      = fileSymbol{iconKeySVG, colWarningText, "证书或密钥"}
 	remoteDB        = fileSymbol{iconCoinSVG, colInfoText, "数据库"}
-	remoteDoc       = fileSymbol{iconDocumentSVG, colTextMuted, "文件"}
+	remoteDoc       = fileSymbol{filePage(`<path d="M8 12h8m-8 4h8m-8 4h5"/>`), colTextMuted, "文件"}
 	remotePDF       = fileSymbol{filePage(`<path d="M9 18v-7h4a2 2 0 0 1 0 4H9"/>`), colDangerText, "PDF 文档"}
 	remoteDocker    = fileSymbol{toolDetails["docker"].symbol, colInfoText, "Docker 配置"}
 	remoteMedia     = fileSymbol{filePage(`<path d="m10 11 6 4-6 4Z"/>`), colPurpleText, "音视频"}

@@ -351,6 +351,7 @@ func quickCommandDialog(a *App) {
 
 	dialogFrameContract(dialogFrameOpts{
 		open: a.QuickCmdDialog, title: "常用指令", width: pxW(1080), height: 88, limitHeight: 710,
+		header:      func() { dialogHeaderTitle(termCommand, btnViolet, "常用指令") },
 		stretchBody: true, bodyPad: 16,
 		body: func() {
 			openLoad(load)

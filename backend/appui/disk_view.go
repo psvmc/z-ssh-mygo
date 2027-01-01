@@ -6,32 +6,38 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"z-ssh-mygo/backend/internal/terminal"
 )
 
-// 保留 disk-manage 标识以兼容已收藏的工具，查看页面只读取设备信息。
-func diskViewDialog(a *App, t *TerminalTab, panel ui.Element) {
+// diskManageDialog 合并磁盘查看与磁盘分区：顶部三标签共享同一份磁盘树数据。
+func diskManageDialog(a *App, t *TerminalTab, panel ui.Element) {
 	sid := t.SessionID
+	tab := ui.NewSignal(0)
 	items := ui.NewSignalFunc([]partitionNode{}, nil)
 	loading := ui.NewSignal(true)
 	failure := ui.NewSignal("")
 	closed := false
 	ui.OnCleanup(func() { closed = true })
+	loadSeq := 0
 	load := func() {
 		if closed {
 			return
 		}
+		loadSeq++
+		gen := loadSeq
 		loading.Set(true)
 		failure.Set("")
 		go func() {
 			var resp struct{ Tree []partitionNode }
 			err := a.Client.Get(withQuery("/api/ssh/disk-partition/tree", map[string]string{"session_id": sid}), &resp)
 			a.schedule(func() {
-				if closed {
+				if closed || gen != loadSeq {
 					return
 				}
 				loading.Set(false)
 				if t.SessionID != sid {
-					failure.Set("连接已变更，请重新打开磁盘查看")
+					failure.Set("连接已变更，请重新打开磁盘管理")
 					return
 				}
 				if err != nil {
@@ -42,8 +48,101 @@ func diskViewDialog(a *App, t *TerminalTab, panel ui.Element) {
 			})
 		}()
 	}
-	toolDialogShell(panel, toolByID("disk-manage").Title, func() {
-		diskViewContent(items, loading, failure, load)
+	action := ui.NewSignal("")
+	actionStatus := ui.NewSignal("")
+	actionBusy := ui.NewSignal(false)
+	result := ui.NewSignal("")
+	var selected partitionNode
+	choose := func(n partitionNode, key string) { selected = n; action.Set(key) }
+	var output string
+	current := func() bool { return !closed && t.SessionID == sid }
+	submit := func(req partitionRequest) {
+		if actionBusy.Peek() {
+			return
+		}
+		if !current() {
+			toast("连接已变更，请重新打开窗口")
+			return
+		}
+		actionBusy.Set(true)
+		action.Set("")
+		actionStatus.Set("正在执行" + partitionLabels[req.Action] + "…")
+		go func() {
+			var resp struct{ Output, Message string }
+			body := struct {
+				SessionID string `json:"session_id"`
+				terminal.DiskPartitionActionRequest
+			}{sid, req}
+			err := a.Client.Post("/api/ssh/disk-partition/action", body, &resp)
+			a.schedule(func() {
+				if closed {
+					return
+				}
+				actionBusy.Set(false)
+				actionStatus.Set("")
+				if err != nil {
+					output = err.Error()
+					result.Set("操作失败")
+				} else {
+					output = strings.TrimSpace(resp.Output)
+					if output == "" {
+						output = resp.Message
+					}
+					result.Set("操作成功")
+				}
+				load()
+			})
+		}()
+	}
+	dialogFrameSwitchTool(panel, toolByID("disk-manage").Title, tab, []string{"磁盘总览", "标准分区", "LVM 分区"}, func() {
+		ui.Dynamic(func() {
+			switch tab.Get() {
+			case 0:
+				diskViewContent(items, loading, failure, load)
+			default:
+				lvm := tab.Get() == 2
+				dlgToolbar(func() {
+					ui.Text(func() string {
+						if lvm {
+							return "物理卷 → 卷组 → 逻辑卷 → 文件系统"
+						}
+						return "磁盘 → 分区 → 文件系统"
+					}()).Style(h2St)
+					ui.Spacer()
+					dlgDefaultButton("刷新", load).Disabled(func() bool { return loading.Get() || actionBusy.Get() })
+				})
+				ui.Dynamic(func() {
+					if msg := failure.Get(); msg != "" {
+						dlgEmpty(msg)
+						return
+					}
+					if msg := actionStatus.Get(); msg != "" {
+						dlgEmpty(msg)
+						return
+					}
+					if loading.Get() && len(items.Get()) == 0 {
+						dlgEmpty("正在读取磁盘信息…")
+						return
+					}
+					partitionTable(items.Get(), lvm, choose)
+				})
+			}
+		})
+		dialogForWithClose(action, func(key string, p ui.Element) {
+			if key == "details" {
+				diskDetails(p, selected)
+				return
+			}
+			partitionForm(p, selected, key, func() { action.Set("") }, submit)
+		})
+		dialogForWithClose(result, func(title string, p ui.Element) {
+			p.Style(s.Of(dialogSt, s.Width(580), s.MaxHeight(s.Percent(80))))
+			ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text(title).Style(titleSt) })
+			ui.Column().Style(dialogBodySt).Children(func() {
+				ui.Text(output).Style(s.Of(s.Width(s.Fill), s.TextColor(colText)))
+				moduleActions(func() { toolCopy("复制结果", output) })
+			})
+		})
 	}, nil)
 	openLoad(load)
 }

@@ -26,14 +26,14 @@ var toolDetails = map[string]toolDetail{
 	"network-diag":         {parseIcon(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z"/>`), "Ping、DNS、HTTP 与路由", "连通性 域名"},
 	"firewall":             {parseIcon(`<path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5Z"/><path d="m8 11 3 3 5-5"/>`), "查看和配置访问规则", "iptables 安全"},
 	"system-info":          {iconPlatformSVG, "主机、系统版本与内核", "linux 架构"},
+	"health-check":         {parseIcon(`<rect x="2.5" y="4" width="19" height="14" rx="2.5"/><path d="M6 11h3l2-4 3 7 2-3h2M8 21h8M12 18v3"/>`), "一键检查资源、服务与系统配置状态", "体检 健康 巡检 异常"},
 	"monitor":              {parseIcon(`<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M5 11h3l2-4 3 8 2-4h4M8 21h8M12 18v3"/>`), "跟踪 CPU、内存与磁盘使用率", "性能 排行"},
 	"memory-diagnose":      {parseIcon(`<rect x="2" y="6" width="20" height="11" rx="2"/><path d="M6 10v3m4-3v3m4-3v3m4-3v3M6 17v2m4-2v2m4-2v2m4-2v2"/>`), "检查内存不足与 Swap 事件", "缓存 交换空间"},
 	"process-manage":       {iconCpuSVG, "查看资源占用，结束进程", "cpu pid kill"},
 	"shell-job-manage":     {parseIcon(`<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/>`), "切换 Shell 前后台作业", "jobs fg bg"},
 	"user-manage":          {iconUserSVG, "管理账号、密码与用户组", "权限 sudo"},
 	"time-sync":            {iconClockSVG, "设置时区并同步系统时间", "时间 校时"},
-	"disk-manage":          {iconCoinSVG, "查看磁盘层级、LVM 和挂载信息", "硬盘 lvm"},
-	"disk-partition":       {iconGridSVG, "创建、挂载和扩容分区及逻辑卷", "lvm 格式化"},
+	"disk-manage":          {iconCoinSVG, "查看磁盘层级、LVM，并管理分区与逻辑卷", "硬盘 lvm 分区 格式化 扩容"},
 	"dir-usage":            {iconFolderOpenSVG, "分析目录空间，定位大文件", "大小 磁盘"},
 	"journal-log":          {iconNotebookSVG, "按服务和时间查看日志", "journalctl systemd"},
 	"log-analysis":         {iconDataAnalysisSVG, "汇总日志中的错误与警告", "error warn"},
@@ -67,7 +67,7 @@ func toolMatches(group, query string, favorites []string) []*toolSpec {
 	for i := range toolSpecs {
 		spec := &toolSpecs[i]
 		if group == "收藏" {
-			if !slices.Contains(favorites, spec.ID) {
+			if !toolFavorite(favorites, spec.ID) {
 				continue
 			}
 		} else if group != "全部" && group != spec.Group {
@@ -81,12 +81,40 @@ func toolMatches(group, query string, favorites []string) []*toolSpec {
 	}
 	return result
 }
+
+// 已合并工具的旧收藏 ID 映射到当前 ID，兼容历史布局配置。
+var toolFavoriteAliases = map[string]string{"disk-partition": "disk-manage"}
+
+func canonicalToolID(id string) string {
+	if v, ok := toolFavoriteAliases[id]; ok {
+		return v
+	}
+	return id
+}
+
+func toolFavorite(favorites []string, id string) bool {
+	canonical := canonicalToolID(id)
+	for _, fav := range favorites {
+		if canonicalToolID(fav) == canonical {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) toggleToolFavorite(id string) {
-	next := slices.Clone(a.favoriteTools.Peek())
-	if i := slices.Index(next, id); i >= 0 {
-		next = slices.Delete(next, i, i+1)
-	} else {
-		next = append(next, id)
+	canonical := canonicalToolID(id)
+	next := make([]string, 0, len(a.favoriteTools.Peek())+1)
+	removed := false
+	for _, fav := range a.favoriteTools.Peek() {
+		if canonicalToolID(fav) == canonical {
+			removed = true
+			continue
+		}
+		next = append(next, canonicalToolID(fav))
+	}
+	if !removed {
+		next = append(next, canonical)
 	}
 	a.favoriteTools.Set(next)
 	a.saveLayout()
@@ -113,7 +141,7 @@ func toolTile(app *App, spec *toolSpec, open func(*toolSpec)) {
 			})
 		})
 		ui.Dynamic(func() {
-			starred := slices.Contains(app.favoriteTools.Get(), spec.ID)
+			starred := toolFavorite(app.favoriteTools.Get(), spec.ID)
 			label, g, color := "收藏", drawerStar, s.LightDark(s.Hex("#94a3b8"), s.Hex("#8e9baa"))
 			if starred {
 				label, g, color = "取消收藏", drawerStarFilled, colWarningText
@@ -144,7 +172,7 @@ func toolDrawer(app *App, t *TerminalTab) {
 			t.dialogOpen.Set(spec.ID)
 		}
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(56), s.Padding(0, 56, 0, 22), s.Shrink(0), s.Align(s.Center), s.Gap(10))).Children(func() {
-			icon("grid", 21, drawerGreen)
+			dialogHeaderIcon(termToolbox, btnSuccess)
 			ui.Text("常用工具").Style(s.Of(s.FontSize(19), s.TextColor(colText), s.FontWeight(s.Bold)))
 			ui.Text(fmt.Sprint(len(toolSpecs))).Style(s.Of(s.Padding(2, 7), s.Background(colMuted), s.Radius(6), s.FontSize(12), s.TextColor(colTextMuted)))
 			ui.Spacer()

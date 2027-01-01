@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"z-ssh-mygo/backend/internal/settings"
 	"z-ssh-mygo/backend/internal/servicestat"
+	"z-ssh-mygo/backend/internal/settings"
 )
 
 func registerServiceStatRoutes(mux *http.ServeMux) {

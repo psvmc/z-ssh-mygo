@@ -82,7 +82,7 @@ func TestPartitionMenuDismiss(t *testing.T) {
 	chosen := ""
 	tt := ui.NewTester(func() {
 		dialogWithClose(ui.NewSignal(true), func(panel ui.Element) {
-			dialogFrameSwitchTool(panel, "磁盘分区", ui.NewSignal(1), []string{"标准分区", "LVM 分区"}, func() {
+			dialogFrameSwitchTool(panel, "磁盘管理", ui.NewSignal(1), []string{"磁盘总览", "标准分区", "LVM 分区"}, func() {
 				partitionTable([]partitionNode{n, {Name: "vdc", Path: "/dev/vdc", Kind: "disk", Size: "80G"}}, true, func(node partitionNode, k string) { chosen = node.Path + " " + k })
 			}, nil)
 		})

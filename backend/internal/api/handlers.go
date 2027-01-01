@@ -15,8 +15,8 @@ import (
 	"z-ssh-mygo/backend/internal/group"
 	"z-ssh-mygo/backend/internal/server"
 	"z-ssh-mygo/backend/internal/settings"
-	"z-ssh-mygo/backend/internal/status"
 	"z-ssh-mygo/backend/internal/sshhome"
+	"z-ssh-mygo/backend/internal/status"
 	"z-ssh-mygo/backend/internal/terminal"
 	"z-ssh-mygo/backend/internal/version"
 )
@@ -54,6 +54,12 @@ func Register(mux *http.ServeMux, sshMgr *terminal.Manager) {
 	mux.HandleFunc("/api/version", handleVersion)
 	registerUpdateRoutes(mux)
 	mux.HandleFunc("/api/system/open-path", handleOpenPath)
+	mux.HandleFunc("/api/ssh/health-check", func(w http.ResponseWriter, r *http.Request) {
+		handleSSHHealthCheck(w, r, sshMgr)
+	})
+	mux.HandleFunc("/api/ssh/zombies/action", func(w http.ResponseWriter, r *http.Request) {
+		handleSSHZombieAction(w, r, sshMgr)
+	})
 	registerQuickCommandRoutes(mux)
 	registerQuickCommandGroupRoutes(mux)
 	registerServiceStatRoutes(mux)

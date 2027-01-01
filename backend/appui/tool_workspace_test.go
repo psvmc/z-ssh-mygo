@@ -63,7 +63,7 @@ func TestOutputDialogSizes(t *testing.T) {
 	}
 }
 func TestToolWorkspaceBounds(t *testing.T) {
-	for _, id := range []string{"ip-list", "command-history", "monitor", "disk-partition", "network-diag", "cross-server-migrate", "process-manage", "user-manage", "firewall", "crontab", "port-query", "shell-job-manage", "nginx-manage", "file-migrate", "disk-manage"} {
+	for _, id := range []string{"ip-list", "command-history", "monitor", "health-check", "network-diag", "cross-server-migrate", "process-manage", "user-manage", "firewall", "crontab", "port-query", "shell-job-manage", "nginx-manage", "file-migrate", "disk-manage"} {
 		tt := ui.NewTester(func() {
 			dialogWithClose(ui.NewSignal(true), func(panel ui.Element) {
 				panel.Label("面板")
@@ -107,7 +107,7 @@ func TestWorkspaceSearchClear(t *testing.T) {
 }
 
 func TestWorkspaceHeightLimits(t *testing.T) {
-	if statsHeight(0) != 340 || statsHeight(6) <= statsHeight(1) || statsHeight(500) > 700 {
+	if statsHeight(0) != 560 || statsHeight(6) <= statsHeight(1) || statsHeight(500) > 912 {
 		t.Fatal("service count sizing")
 	}
 	if textDialogHeight("one line", 144, 460) >= textDialogHeight(strings.Repeat("output\n", 100), 144, 460) {

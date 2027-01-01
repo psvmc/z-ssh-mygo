@@ -61,6 +61,9 @@ type TerminalTab struct {
 	FileWidth                 *ui.Signal[float32]
 	Tasks                     *ui.Signal[[]*fileTask]
 	TaskOpen                  *ui.Signal[bool]
+	dirEntering               *ui.Signal[bool]
+	dirEnterSeq               uint64
+	dirEnterAt                time.Time
 	listedDir                 string
 	fileRequest               uint64
 	screenEl                  *ui.Element
@@ -97,6 +100,7 @@ func newTerminalTab(id string, serverID int64, name, sessionID, home string, clo
 		FileFilter:    ui.NewSignal(""),
 		fileMessage:   ui.NewSignal(""),
 		createKind:    ui.NewSignal("file"),
+		dirEntering:   ui.NewSignal(false),
 	}
 }
 
@@ -134,6 +138,41 @@ func (t *TerminalTab) runCommand(cmd string) {
 	t.send(cmd + "\r")
 }
 
+// dirEnterHold 进入目录动画的最短停留时间，避免加载过快时双击穿透到新列表。
+const dirEnterHold = 300 * time.Millisecond
+
+// enterDir 进入远程目录：显示切换动画并短暂屏蔽列表点击。
+func (t *TerminalTab) enterDir(a *App, target string) {
+	if t.SessionID == "" {
+		return
+	}
+	t.dirEnterSeq++
+	t.dirEnterAt = time.Now()
+	t.dirEntering.Set(true)
+	t.Path.Set(target)
+	t.refreshFiles(a)
+}
+
+// finishDirEnter 目录加载完成后，等待动画最短时长结束再关闭遮罩。
+func (t *TerminalTab) finishDirEnter(a *App) {
+	if !t.dirEntering.Peek() {
+		return
+	}
+	seq := t.dirEnterSeq
+	remain := dirEnterHold - time.Since(t.dirEnterAt)
+	if remain <= 0 {
+		t.dirEntering.Set(false)
+		return
+	}
+	time.AfterFunc(remain, func() {
+		a.schedule(func() {
+			if seq == t.dirEnterSeq && t.dirEntering.Peek() {
+				t.dirEntering.Set(false)
+			}
+		})
+	})
+}
+
 func (t *TerminalTab) refreshFiles(app *App) {
 	sid, path := t.SessionID, t.Path.Peek()
 	t.fileRequest++
@@ -159,11 +198,13 @@ func (t *TerminalTab) refreshFiles(app *App) {
 			}
 			t.fileMessage.Set("")
 			if t.Path.Peek() != path {
+				t.finishDirEnter(app)
 				return
 			}
 			if err != nil {
 				t.fileMessage.Set("读取失败，请刷新重试")
 				toastError(err)
+				t.finishDirEnter(app)
 				return
 			}
 			if resp.Path != "" {
@@ -181,12 +222,15 @@ func (t *TerminalTab) refreshFiles(app *App) {
 			t.Selected.Set("")
 			t.fileHighlight.Set("")
 			t.Files.Set(resp.Files)
+			t.finishDirEnter(app)
 		})
 	}()
 }
 
 func (t *TerminalTab) close(app *App) {
 	t.cancelRetry()
+	t.dirEnterSeq++
+	t.dirEntering.Set(false)
 	if t.CloseFn != nil {
 		t.CloseFn()
 		t.CloseFn = nil
@@ -286,7 +330,7 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 			termButton("重连", iconRefreshSVG, btnDefault, func() {
 				a.reconnectTerminal(t)
 			}).Disabled(func() bool { st := t.Status.Get(); return st == "connecting" || st == "reconnecting" })
-			termButton("清屏", iconDeleteSVG, btnDefault, func() {
+			termButton("清屏", iconEraserSVG, btnDefault, func() {
 				t.clearScreen()
 			})
 		})
@@ -297,7 +341,7 @@ func terminalToolbarView(a *App, t *TerminalTab) {
 			ui.Show(func() bool { return t.AuthMethod.Get() == "password" }, func() {
 				termButton("上传公钥", termKey, btnWarning, func() {
 					sid := t.SessionID
-					confirmDialog(ui.NewSignal(true), "上传公钥", "将本机公钥写入「"+t.ServerName+"」的 authorized_keys？\n\n若本机没有密钥，将在 ~/.ssh 下生成 Ed25519 密钥对。新私钥不设口令，仅保存在本机。", "上传", func() {
+					confirmDialogWithGlyph(termKey, btnWarning, ui.NewSignal(true), "上传公钥", "将本机公钥写入「"+t.ServerName+"」的 authorized_keys？\n\n若本机没有密钥，将在 ~/.ssh 下生成 Ed25519 密钥对。新私钥不设口令，仅保存在本机。", "上传", func() {
 						go func() {
 							var resp struct{ Message string }
 							if err := a.Client.Post(withQuery("/api/ssh/install-pubkey", map[string]string{"session_id": sid}), nil, &resp); err != nil {
@@ -603,7 +647,17 @@ func filePanelView(a *App, t *TerminalTab) {
 				})
 			})
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
-				ui.TextInput(t.Path).Placeholder("输入路径，按 Enter 进入").OnSubmit(func() { t.refreshFiles(a) }).Style(s.Of(inputSt, s.Width(s.Auto), s.Grow(1), s.MinWidth(0), s.FontSize(13)))
+				ui.TextInput(t.Path).Placeholder("输入路径，按 Enter 进入").OnSubmit(func() {
+					target := strings.TrimSpace(t.Path.Peek())
+					if target == "" {
+						return
+					}
+					if normRemoteDir(target) != normRemoteDir(t.listedDir) {
+						t.enterDir(a, target)
+					} else {
+						t.refreshFiles(a)
+					}
+				}).Style(s.Of(inputSt, s.Width(s.Auto), s.Grow(1), s.MinWidth(0), s.FontSize(13)))
 				fileNavButton("refresh", "刷新", func() { t.refreshFiles(a) })
 			})
 			dlgSearchInput(t.FileFilter, "筛选文件名", 0).Style(s.Of(s.Width(s.Fill), s.Grow(0)))
@@ -637,69 +691,71 @@ func filePanelView(a *App, t *TerminalTab) {
 				})
 			})
 		})
-		ui.Show(func() bool { return len(filtered.Get()) > 0 }, func() {
-			ui.ScrollView().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Padding(4, 4))).Children(func() {
-				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(1))).Children(func() {
-					ui.For(filtered,
-						func(f FileItem) string { return f.Key() }, func(f FileItem) {
-							selected := func() bool { return t.fileHighlight.Get() == f.Key() }
-							ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
-								s.Radius(6), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
-									if selected() {
-										return s.Background(colAccentSoft)
-									}
-									return s.Of(s.Background(s.Transparent), s.Hover(s.Background(colSidebarHover)))
-								}))).PopoverMenu(t.fileMenu(a, f)).OnPointer(func(e ui.PointerEvent) {
-								if e.Kind != ui.PointerPress || e.Button != 0 {
-									return
-								}
-								t.Selected.Set(f.Key())
-								t.fileHighlight.Set(f.Key())
-								if e.Clicks == 2 {
-									if f.IsDir {
-										t.Path.Set(f.Path)
-										t.refreshFiles(a)
-									} else {
-										t.fileAction(a, "edit")
-									}
-								}
-							}).Children(func() {
-								ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(8), s.Bottom(8), s.Width(3), s.Radius(2), s.Background(colAccent))).Hidden(func() bool { return !selected() })
-								remoteFileIcon(f)
-								ui.Text(f.Name).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.Grow(1),
-									s.MinWidth(0), s.Dynamic(func() s.Attr {
+		ui.Box().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Disabled(func() bool { return t.dirEntering.Get() }).Children(func() {
+			ui.Show(func() bool { return len(filtered.Get()) > 0 }, func() {
+				ui.ScrollView().Style(s.Of(s.Grow(1), s.MinHeight(0), s.Padding(4, 4))).Children(func() {
+					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(1))).Children(func() {
+						ui.For(filtered,
+							func(f FileItem) string { return f.Key() }, func(f FileItem) {
+								selected := func() bool { return t.fileHighlight.Get() == f.Key() }
+								ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+									s.Radius(6), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 										if selected() {
-											return s.Of(s.TextColor(colAccentHover), s.FontWeight(s.Semibold))
+											return s.Background(colAccentSoft)
 										}
-										return s.TextColor(colText)
-									}))).Tooltip(f.Name)
-								if !f.IsDir {
-									ui.Text(formatSize(f.Size)).Style(s.Of(s.FontSize(12), s.Shrink(0), s.TextColor(colTextMuted)))
-								}
+										return s.Of(s.Background(s.Transparent), s.Hover(s.Background(colSidebarHover)))
+									}))).PopoverMenu(t.fileMenu(a, f)).OnPointer(func(e ui.PointerEvent) {
+									if e.Kind != ui.PointerPress || e.Button != 0 {
+										return
+									}
+									t.Selected.Set(f.Key())
+									t.fileHighlight.Set(f.Key())
+									if e.Clicks == 2 {
+										if f.IsDir {
+											t.enterDir(a, f.Path)
+										} else {
+											t.fileAction(a, "edit")
+										}
+									}
+								}).Children(func() {
+									ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Top(8), s.Bottom(8), s.Width(3), s.Radius(2), s.Background(colAccent))).Hidden(func() bool { return !selected() })
+									remoteFileIcon(f)
+									ui.Text(f.Name).Style(s.Of(s.FontSize(13), s.SingleLine(true), s.Grow(1),
+										s.MinWidth(0), s.Dynamic(func() s.Attr {
+											if selected() {
+												return s.Of(s.TextColor(colAccentHover), s.FontWeight(s.Semibold))
+											}
+											return s.TextColor(colText)
+										}))).Tooltip(f.Name)
+									if !f.IsDir {
+										ui.Text(formatSize(f.Size)).Style(s.Of(s.FontSize(12), s.Shrink(0), s.TextColor(colTextMuted)))
+									}
+								})
 							})
-						})
+					})
+				})
+			}, func() {
+				ui.Column().Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24, 16))).Children(func() {
+					ui.Dynamic(func() {
+						switch {
+						case t.Status.Get() != "connected":
+							icon("connection", 28, colTextMuted)
+							ui.Text("连接后显示远程文件").Style(subtleSt)
+						case t.fileMessage.Get() != "":
+							icon("folder", 26, colTextMuted)
+							ui.Text(t.fileMessage.Get()).Style(subtleSt)
+						case len(t.Files.Get()) > 0:
+							icon("search", 26, colTextMuted)
+							ui.Text("没有匹配的文件").Style(subtleSt)
+							listButton("清除筛选", btnInfo, func() { t.FileFilter.Set("") })
+						default:
+							icon("folder-open", 30, colTextMuted)
+							ui.Text("当前目录为空").Style(subtleSt)
+						}
+					})
 				})
 			})
-		}, func() {
-			ui.Column().Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24, 16))).Children(func() {
-				ui.Dynamic(func() {
-					switch {
-					case t.Status.Get() != "connected":
-						icon("connection", 28, colTextMuted)
-						ui.Text("连接后显示远程文件").Style(subtleSt)
-					case t.fileMessage.Get() != "":
-						icon("folder", 26, colTextMuted)
-						ui.Text(t.fileMessage.Get()).Style(subtleSt)
-					case len(t.Files.Get()) > 0:
-						icon("search", 26, colTextMuted)
-						ui.Text("没有匹配的文件").Style(subtleSt)
-						listButton("清除筛选", btnInfo, func() { t.FileFilter.Set("") })
-					default:
-						icon("folder-open", 30, colTextMuted)
-						ui.Text("当前目录为空").Style(subtleSt)
-					}
-				})
-			})
+			ui.Show(t.dirEntering.Get, func() { dirEnterOverlay() })
 		})
 		// 底部操作区
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(colSidebar),
@@ -721,15 +777,31 @@ func filePanelView(a *App, t *TerminalTab) {
 	})
 }
 
+// dirEnterOverlay 进入目录时的居中过渡动画，仅覆盖文件列表区域并拦截点击。
+func dirEnterOverlay() {
+	ui.Column().Label("正在进入目录遮罩").Style(s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
+		s.Background(colSurface.Alpha(.86)), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorProgress),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond}, Opacity: true}),
+		s.Enter(s.Opacity(0)))).OnClick(func() {}).Children(func() {
+		ui.Column().Style(s.Of(s.Gap(10), s.Align(s.Center), s.Justify(s.Center),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, Pose: true}),
+			s.Enter(s.Translate(0, 8)))).Children(func() {
+			ui.Box().Style(s.Of(s.Width(42), s.Height(42), s.Radius(21), s.Background(colAccentSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+				ui.Spinner().Style(s.Of(s.Width(22), s.Height(22), s.TextColor(drawerGreen)))
+			})
+			ui.Text("正在进入目录…").Style(s.Of(s.FontSize(13), s.TextColor(colTextMuted)))
+		})
+	})
+}
+
 // goParentDir 返回远程文件面板的上一级目录（根目录时保持 "/"）。
 func (t *TerminalTab) goParentDir(a *App) {
 	cur := strings.TrimRight(t.Path.Peek(), "/")
 	if i := strings.LastIndex(cur, "/"); i > 0 {
-		t.Path.Set(cur[:i])
+		t.enterDir(a, cur[:i])
 	} else {
-		t.Path.Set("/")
+		t.enterDir(a, "/")
 	}
-	t.refreshFiles(a)
 }
 
 func (t *TerminalTab) enterListedDir() {

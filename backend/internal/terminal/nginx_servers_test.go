@@ -75,9 +75,9 @@ server {
 
 func TestParseNginxProxyTarget(t *testing.T) {
 	cases := []struct {
-		raw          string
-		host, port   string
-		display      string
+		raw        string
+		host, port string
+		display    string
 	}{
 		{"http://127.0.0.1:8080/", "127.0.0.1", "8080", "127.0.0.1:8080"},
 		{"http://192.168.1.10:3000/api", "192.168.1.10", "3000", "192.168.1.10:3000"},

@@ -109,10 +109,14 @@ func (c *Client) Call(method, path string, body, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
-func (c *Client) Get(path string, out any) error   { return c.Call(http.MethodGet, path, nil, out) }
-func (c *Client) Post(path string, body, out any) error { return c.Call(http.MethodPost, path, body, out) }
-func (c *Client) Put(path string, body, out any) error  { return c.Call(http.MethodPut, path, body, out) }
-func (c *Client) Delete(path string, out any) error     { return c.Call(http.MethodDelete, path, nil, out) }
+func (c *Client) Get(path string, out any) error { return c.Call(http.MethodGet, path, nil, out) }
+func (c *Client) Post(path string, body, out any) error {
+	return c.Call(http.MethodPost, path, body, out)
+}
+func (c *Client) Put(path string, body, out any) error {
+	return c.Call(http.MethodPut, path, body, out)
+}
+func (c *Client) Delete(path string, out any) error { return c.Call(http.MethodDelete, path, nil, out) }
 
 // WithQuery 把参数附加到 API 路径。
 func WithQuery(path string, params map[string]string) string {

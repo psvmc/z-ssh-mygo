@@ -9,7 +9,7 @@ import (
 
 func TestDiskViewReadOnly(t *testing.T) {
 	spec := toolByID("disk-manage")
-	if spec.Title != "磁盘查看" || len(spec.Actions) != 0 || toolByID("disk-partition").Title != "磁盘分区" {
+	if spec.Title != "磁盘管理" || len(spec.Actions) != 0 || toolByID("disk-partition") != nil {
 		t.Fatal("unexpected disk tools")
 	}
 	lv := partitionNode{Kind: "lv", Name: "data", Path: "/dev/prod/data", VGName: "prod", LVName: "data", Size: "80G", FSType: "xfs", Mounted: true, MountPoint: "/srv"}

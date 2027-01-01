@@ -155,13 +155,13 @@ func handleIptablesAdd(w http.ResponseWriter, r *http.Request, sshMgr *terminal.
 		return
 	}
 	var req struct {
-		SessionID  string `json:"session_id"`
-		Table      string `json:"table"`
-		Chain      string `json:"chain"`
-		Target     string `json:"target"`
-		Protocol   string `json:"protocol"`
-		Source     string `json:"source"`
-		Port       string `json:"port"`
+		SessionID string `json:"session_id"`
+		Table     string `json:"table"`
+		Chain     string `json:"chain"`
+		Target    string `json:"target"`
+		Protocol  string `json:"protocol"`
+		Source    string `json:"source"`
+		Port      string `json:"port"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONAPIError(w, http.StatusBadRequest, err.Error())

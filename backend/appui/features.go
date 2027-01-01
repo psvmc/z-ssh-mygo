@@ -320,12 +320,17 @@ type statItem struct {
 	Remark   string `json:"remark"`
 }
 
-func statsHeight(n int) int { return 340 + 40*min(max(0, n-3), 9) }
+const (
+	statsWindowWidth  = 1060
+	statsWindowHeight = 560
+)
+
+func statsHeight(n int) int { return statsWindowHeight + 44*min(max(0, n-3), 8) }
 func serviceStatsDialog(a *App) {
 	dialogWithClose(a.StatsDialog, func(panel ui.Element) {
 		items := ui.NewSignalFunc([]statItem{}, nil)
-		panel.Style(compactPanelStyle(1060), s.Dynamic(func() s.Attr { return s.Height(statsHeight(len(items.Get()))) }))
-		ui.Row().Style(dialogHeaderSt).Children(func() { ui.Text("服务统计").Style(titleSt) })
+		panel.Style(compactPanelStyle(statsWindowWidth), s.Dynamic(func() s.Attr { return s.Height(statsHeight(len(items.Get()))) }))
+		dialogTitleHeader(termChart, btnCyan, "服务统计")
 		ui.Column().Style(dialogBodySt, s.Padding(16)).Children(func() { serviceStatsPanel(a, false, items) })
 	})
 }
@@ -334,7 +339,7 @@ func (a *App) statsView() {
 	a.post = ui.Current().Post
 	applyTheme(ui.Current(), a.Settings.Peek().AppTheme)
 	ui.Column().Style(rootCol).Children(func() {
-		a.windowTitle("服务统计", a.statsTarget.ServerName)
+		a.windowTitleWithIcon(termChart, btnCyan, "服务统计", a.statsTarget.ServerName)
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(16), s.Background(colSurface))).Children(func() { serviceStatsPanel(a, true, ui.NewSignalFunc([]statItem{}, nil)) })
 	})
 }
@@ -389,7 +394,7 @@ func serviceStatsPanel(a *App, standalone bool, items *ui.Signal[[]statItem]) {
 			a.schedule(func() {
 				items.Set(resp.Data)
 				if firstLoad && standalone && a.win != nil && !a.win.IsDestroyed() && !a.win.IsMaximized() {
-					if w, h := a.win.Size(); w == 1060 && h == 480 {
+					if w, h := a.win.Size(); w == statsWindowWidth && h == statsWindowHeight {
 						a.win.SetSize(w, statsHeight(len(resp.Data)))
 						a.win.Center()
 					}

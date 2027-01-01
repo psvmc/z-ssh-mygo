@@ -20,16 +20,16 @@ type NginxServerSiteLine struct {
 
 // NginxServerInfo 单个配置文件汇总信息
 type NginxServerInfo struct {
-	Type        string                `json:"type"`
-	ServerNames []string              `json:"server_names"`
-	Listen      []string              `json:"listen"`
-	Root        string                `json:"root,omitempty"`
-	ProxyHost   string                `json:"proxy_host,omitempty"`
-	ProxyPort   string                `json:"proxy_port,omitempty"`
-	ProxyTarget string                `json:"proxy_target,omitempty"`
-	ProxyBackends []string            `json:"proxy_backends,omitempty"`
-	Sites       []NginxServerSiteLine `json:"sites"`
-	ConfigFile  string                `json:"config_file"`
+	Type          string                `json:"type"`
+	ServerNames   []string              `json:"server_names"`
+	Listen        []string              `json:"listen"`
+	Root          string                `json:"root,omitempty"`
+	ProxyHost     string                `json:"proxy_host,omitempty"`
+	ProxyPort     string                `json:"proxy_port,omitempty"`
+	ProxyTarget   string                `json:"proxy_target,omitempty"`
+	ProxyBackends []string              `json:"proxy_backends,omitempty"`
+	Sites         []NginxServerSiteLine `json:"sites"`
+	ConfigFile    string                `json:"config_file"`
 }
 
 // NginxServersResult Nginx 站点列表
@@ -38,15 +38,15 @@ type NginxServersResult struct {
 }
 
 var (
-	nginxListenRe          = regexp.MustCompile(`(?i)^\s*listen\s+([^;]+);`)
-	nginxServerNameRe      = regexp.MustCompile(`(?i)^\s*server_name\s+([^;]+);`)
-	nginxRootRe            = regexp.MustCompile(`(?i)^\s*root\s+([^;]+);`)
-	nginxAliasRe           = regexp.MustCompile(`(?i)^\s*alias\s+([^;]+);`)
-	nginxProxyPassRe       = regexp.MustCompile(`(?i)^\s*proxy_pass\s+([^;]+);`)
-	nginxLocationRe        = regexp.MustCompile(`(?i)^\s*location\s+([^{;]+)`)
-	nginxInternalRe        = regexp.MustCompile(`(?i)^\s*internal\s*;`)
-	nginxUpstreamRe        = regexp.MustCompile(`(?i)^\s*upstream\s+([^{;]+)`)
-	nginxUpstreamServerRe  = regexp.MustCompile(`(?i)^\s*server\s+([^;]+);`)
+	nginxListenRe         = regexp.MustCompile(`(?i)^\s*listen\s+([^;]+);`)
+	nginxServerNameRe     = regexp.MustCompile(`(?i)^\s*server_name\s+([^;]+);`)
+	nginxRootRe           = regexp.MustCompile(`(?i)^\s*root\s+([^;]+);`)
+	nginxAliasRe          = regexp.MustCompile(`(?i)^\s*alias\s+([^;]+);`)
+	nginxProxyPassRe      = regexp.MustCompile(`(?i)^\s*proxy_pass\s+([^;]+);`)
+	nginxLocationRe       = regexp.MustCompile(`(?i)^\s*location\s+([^{;]+)`)
+	nginxInternalRe       = regexp.MustCompile(`(?i)^\s*internal\s*;`)
+	nginxUpstreamRe       = regexp.MustCompile(`(?i)^\s*upstream\s+([^{;]+)`)
+	nginxUpstreamServerRe = regexp.MustCompile(`(?i)^\s*server\s+([^;]+);`)
 )
 
 // ListNginxServers 扫描指定根目录下 Nginx server 块

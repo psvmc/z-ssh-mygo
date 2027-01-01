@@ -257,7 +257,7 @@ func (t *TerminalTab) taskDialog() {
 	dialogWithClose(t.TaskOpen, func(panel ui.Element) {
 		panel.Label("文件任务窗口").Style(compactPanelStyle(640), s.MaxHeight(s.Percent(86)))
 		ui.Row().Style(dialogHeaderSt, s.Justify(s.Start), s.Gap(10)).Children(func() {
-			drawerGlyph(iconOperationSVG, 18, colAccentHover)
+			dialogHeaderIcon(termTasks, btnRose)
 			ui.Text("任务").Style(titleSt)
 			ui.Dynamic(func() {
 				tasks := t.Tasks.Get()
@@ -351,7 +351,7 @@ func (t *TerminalTab) fileMenu(a *App, f FileItem) func(*ui.Menu) {
 			return selectFile(func() { t.openFileDialog(a, id) })
 		}
 		if f.IsDir {
-			m.Item("进入").Icon(fileMenuIcons[iconFolderOpenSVG]).OnClick(selectFile(func() { t.Path.Set(f.Path); t.refreshFiles(a) }))
+			m.Item("进入").Icon(fileMenuIcons[iconFolderOpenSVG]).OnClick(selectFile(func() { t.enterDir(a, f.Path) }))
 		} else {
 			m.Item("编辑").Icon(fileMenuIcons[iconEditSVG]).OnClick(action("edit"))
 		}

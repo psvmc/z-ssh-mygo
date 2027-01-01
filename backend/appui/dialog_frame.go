@@ -219,6 +219,27 @@ func dlgTableWrap(content func()) ui.Element {
 		s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colSurface), s.Overflow(s.Clip))).Children(content)
 }
 
+// dialogHeaderIcon 弹窗标题栏左侧图标底座：与触发按钮同色系的圆角底色 + 图标。
+func dialogHeaderIcon(glyph *ui.SVG, kind buttonKind) ui.Element {
+	fg, bg := buttonColors[kind].text, buttonColors[kind].fill
+	return ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Shrink(0), s.Radius(8), s.Background(bg), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+		drawerGlyph(glyph, 17, fg)
+	})
+}
+
+// dialogHeaderTitle 在当前标题栏行内追加图标与标题（用于自定义 header 回调）。
+func dialogHeaderTitle(glyph *ui.SVG, kind buttonKind, title string) {
+	dialogHeaderIcon(glyph, kind)
+	ui.Text(title).Style(s.Of(titleSt, s.SingleLine(true))).Tooltip(title)
+}
+
+// dialogTitleHeader 带按钮同款图标的弹窗标题栏。
+func dialogTitleHeader(glyph *ui.SVG, kind buttonKind, title string) ui.Element {
+	return ui.Row().Style(dialogHeaderSt, s.Justify(s.Start), s.Gap(10)).Children(func() {
+		dialogHeaderTitle(glyph, kind, title)
+	})
+}
+
 // 关闭按钮在内容之后绘制，独立于标题栏布局和可滚动内容。
 func dialogCloseButton(dismiss func()) {
 	ui.ButtonBase().Label("关闭弹窗").Tooltip("关闭").Style(s.Of(

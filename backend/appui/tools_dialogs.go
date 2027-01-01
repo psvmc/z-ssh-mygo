@@ -19,6 +19,8 @@ func toolDialogShell(panel ui.Element, title string, body func(), actions func()
 func renderToolDialog(app *App, t *TerminalTab, spec *toolSpec, panel ui.Element) {
 
 	switch spec.ID {
+	case "health-check":
+		healthCheckDialog(app, t, panel)
 	case "system-info":
 		systemInfoDialog(app, t, panel)
 	case "port-query":
@@ -51,10 +53,8 @@ func renderToolDialog(app *App, t *TerminalTab, spec *toolSpec, panel ui.Element
 		dockerManageDialog(app, t, panel)
 	case "nginx-manage":
 		nginxManageDialog(app, t, panel)
-	case "disk-manage":
-		diskViewDialog(app, t, panel)
-	case "disk-partition":
-		partitionDialog(app, t, panel)
+	case "disk-manage", "disk-partition":
+		diskManageDialog(app, t, panel)
 	case "user-manage":
 		userManageDialog(app, t, panel)
 	case "shell-job-manage":
@@ -714,10 +714,10 @@ func networkDiagDialog(app *App, t *TerminalTab, panel ui.Element) {
 	tab := ui.NewSignal(0)
 	labels := []string{"Ping", "DNS 解析", "HTTP 探测", "路由表"}
 	actions := []string{"ping", "dns", "http", "routes"}
-	target := ui.NewSignal("")
-	dns := ui.NewSignal("")
+	target := ui.NewSignal("223.5.5.5")
+	dns := ui.NewSignal("www.baidu.com")
 	buttons := []string{"执行", "解析", "探测", "查看路由"}
-	urlSignal := ui.NewSignal("")
+	urlSignal := ui.NewSignal("https://example.com")
 	output := ui.NewSignal("")
 	loading := ui.NewSignal(false)
 	run := func() {

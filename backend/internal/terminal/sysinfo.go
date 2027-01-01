@@ -22,7 +22,10 @@ func (m *Manager) GetSystemInfo(sessionID string) (*SystemInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	return getSystemInfo(sess), nil
+}
 
+func getSystemInfo(sess *Session) *SystemInfo {
 	info := &SystemInfo{
 		Hostname: strings.TrimSpace(runCommandOutput(sess, `hostname 2>/dev/null`)),
 	}
@@ -68,5 +71,5 @@ func (m *Manager) GetSystemInfo(sessionID string) (*SystemInfo, error) {
 	if info.Kernel == "" {
 		info.Kernel = "—"
 	}
-	return info, nil
+	return info
 }

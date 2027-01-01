@@ -260,5 +260,13 @@ func (m *Manager) ControlSwap(sessionID, action string, swappiness *int) (string
 			return "", fmt.Errorf("执行 %s 失败: %w", cmd, err)
 		}
 	}
+	if action == "swapon" {
+		if sess, err := m.getSession(sessionID); err == nil {
+			active := strings.TrimSpace(runCommandOutput(sess, `awk 'NR>1 {print $1}' /proc/swaps 2>/dev/null`))
+			if active == "" {
+				return "", fmt.Errorf("已执行 swapon -a，但系统没有可启用的 Swap 分区或文件；请先创建 Swap 并写入 /etc/fstab 后重试")
+			}
+		}
+	}
 	return "Swap 设置已生效", nil
 }

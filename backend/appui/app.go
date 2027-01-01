@@ -219,34 +219,26 @@ func (a *App) postError(err error) {
 }
 
 // startNativeReader 将 SSH PTY 输出持续送入终端屏幕缓冲区。
+// 输出按帧合并后再喂入屏幕与重绘，远程目录改为低频轮询，避免高频输出拖慢主线程。
 func (a *App) startNativeReader(t *TerminalTab, stream io.ReadWriteCloser) {
 	sid := t.SessionID
-	lastDir := t.HomePath
+	out := newOutputCoalescer(a.schedule, func(data []byte) {
+		if t.SessionID == sid {
+			t.feed(data)
+		}
+	})
+	done := make(chan struct{})
+	go a.pollTerminalDir(t, sid, t.HomePath, done)
 	go func() {
-		buf := make([]byte, 4096)
+		defer close(done)
+		buf := make([]byte, terminalReadBufSize)
 		for {
 			n, err := stream.Read(buf)
-			if wd, e := a.SSH.RefreshRemoteWD(sid); e == nil && wd != "" && wd != lastDir {
-				lastDir = wd
-				a.schedule(func() {
-					if t.SessionID == sid && wd != t.Path.Peek() {
-						t.Path.Set(wd)
-						if t.ShowFiles.Peek() {
-							t.refreshFiles(a)
-						}
-					}
-				})
-			}
 			if n > 0 {
-				data := append([]byte(nil), buf[:n]...)
-				a.schedule(func() {
-					if t.SessionID == sid {
-						t.feed(data)
-					}
-				})
+				out.push(buf[:n])
 			}
 			if err != nil {
-				a.schedule(func() {
+				out.stop(func() {
 					if t.SessionID == sid {
 						t.close(a)
 						t.Status.Set("disconnected")
@@ -259,6 +251,36 @@ func (a *App) startNativeReader(t *TerminalTab, stream io.ReadWriteCloser) {
 			}
 		}
 	}()
+}
+
+// pollTerminalDir 轮询远程工作目录变化并同步到路径栏与文件面板。
+func (a *App) pollTerminalDir(t *TerminalTab, sid, home string, done <-chan struct{}) {
+	lastDir := home
+	ticker := time.NewTicker(terminalDirPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			wd, err := a.SSH.RefreshRemoteWD(sid)
+			if err != nil {
+				return
+			}
+			if wd == "" || wd == lastDir {
+				continue
+			}
+			lastDir = wd
+			a.schedule(func() {
+				if t.SessionID == sid && wd != t.Path.Peek() {
+					t.Path.Set(wd)
+					if t.ShowFiles.Peek() {
+						t.refreshFiles(a)
+					}
+				}
+			})
+		}
+	}
 }
 
 // View 返回主窗口的原生 UI 内容。
@@ -294,6 +316,11 @@ func (a *App) view() {
 // titleBar 参考 AppTitleBar：34 高、白底、左侧图标+标题+版本号，右侧 44×34 控制按钮。
 func (a *App) titleBar() { a.windowTitle("ZLink", "v"+a.Version.Peek()) }
 func (a *App) windowTitle(title, subtitle string) {
+	a.windowTitleWithIcon(nil, btnDefault, title, subtitle)
+}
+
+// windowTitleWithIcon 子窗口标题栏，glyph 非空时用与入口按钮一致的图标替代应用图标。
+func (a *App) windowTitleWithIcon(glyph *ui.SVG, kind buttonKind, title, subtitle string) {
 	ui.Row().Style(titleBarSt).DragWindow().OnWindowDoubleClick(func() {
 		if a.win != nil {
 			a.win.ToggleMaximize()
@@ -301,11 +328,16 @@ func (a *App) windowTitle(title, subtitle string) {
 		}
 	}).Children(func() {
 		ui.Row().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8))).Children(func() {
-			if logo, err := ui.DecodeBitmapScaled(icons.Logo, 48); err == nil {
+			if glyph != nil {
+				fg, bg := buttonColors[kind].text, buttonColors[kind].fill
+				ui.Box().Style(s.Of(s.Width(16), s.Height(16), s.Shrink(0), s.Radius(4), s.Background(bg), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+					drawerGlyph(glyph, 12, fg)
+				})
+			} else if logo, err := ui.DecodeBitmapScaled(icons.Logo, 48); err == nil {
 				ui.Image(logo).Style(s.Of(s.Width(16), s.Height(16), s.Radius(4)))
 			}
-			ui.Text(title).Style(s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colText)))
-			ui.Text(subtitle).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.Margin(0, 0, 0, -4)))
+			ui.Text(title).Style(s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colText), s.SingleLine(true), s.Shrink(0)))
+			ui.Text(subtitle).Tooltip(subtitle).Style(s.Of(s.FontSize(11), s.TextColor(colTextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true)))
 		})
 		ui.Row().Style(s.Of(s.Height(s.Fill), s.Align(s.Center), s.Shrink(0))).Children(func() {
 			iconButton(wrapIcon(iconMinusSVG), 44, "最小化", func() {
@@ -576,7 +608,7 @@ func (a *App) openServiceStatsDialog(t *TerminalTab) {
 		return
 	}
 	child := &App{Client: a.Client, Maximized: ui.NewSignal(false), statsTarget: t, Settings: ui.NewSignal(a.Settings.Peek())}
-	w := mygo.NewWindow(mygo.WindowOptions{Title: "服务统计 · " + t.ServerName, Width: 1060, Height: 480, Frameless: true, MinWidth: 820, MinHeight: 340, Content: ui.View(child.statsView)})
+	w := mygo.NewWindow(mygo.WindowOptions{Title: "服务统计 · " + t.ServerName, Width: statsWindowWidth, Height: statsWindowHeight, Frameless: true, MinWidth: 820, MinHeight: 480, Content: ui.View(child.statsView)})
 	child.SetWindow(w)
 	a.statsWindows[t.ServerID] = w
 	w.OnClosed(func() {

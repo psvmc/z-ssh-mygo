@@ -224,8 +224,13 @@ func getMemoryStats(sess *Session) MemoryStats {
 	}
 }
 
+const diskStatsCommand = `df -m --output=source,size,used,avail,pcent,target -x tmpfs -x devtmpfs 2>/dev/null || df -m`
+
 func getDiskStats(sess *Session) []DiskStats {
-	out := runCommandOutput(sess, `df -m --output=source,size,used,avail,pcent,target -x tmpfs -x devtmpfs 2>/dev/null || df -m`)
+	return parseDiskStats(runCommandOutput(sess, diskStatsCommand))
+}
+
+func parseDiskStats(out string) []DiskStats {
 	lines := strings.Split(out, "\n")
 	var disks []DiskStats
 	for i, line := range lines {

@@ -126,9 +126,9 @@ func handleSSHDirUsage(w http.ResponseWriter, r *http.Request, sshMgr *terminal.
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success":   true,
-		"data":      list,
-		"total_kb":  totalKB,
+		"success":  true,
+		"data":     list,
+		"total_kb": totalKB,
 	})
 }
 
